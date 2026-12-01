@@ -87,6 +87,24 @@ export async function fileResponse(path: string) {
   }
 }
 
+// Passes an event stream from the API to the browser. signal ends the API's stream when the page closes.
+export async function streamResponse(path: string, signal: AbortSignal) {
+  try {
+    const response = await callApi(path, { signal })
+    if (!response.ok || !response.body) return new Response(null, { status: response.status === 401 ? 401 : 502 })
+    return new Response(response.body, {
+      headers: {
+        'Content-Type': 'text/event-stream',
+        // no-transform keeps compression from holding the events back
+        'Cache-Control': 'no-cache, no-transform',
+        'X-Accel-Buffering': 'no',
+      },
+    })
+  } catch {
+    return new Response(null, { status: 503 })
+  }
+}
+
 // A page read with a dead session goes back to login. A temporary password goes to the change step.
 function checkSession(response: Response, body: { message?: unknown } | null) {
   if (response.status === 401) redirect('/login?expired=1')

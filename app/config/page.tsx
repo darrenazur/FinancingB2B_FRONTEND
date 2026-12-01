@@ -11,6 +11,7 @@ const SECURITY = [
   { href: '/config/users', label: 'UI_USERS', description: 'UI_PEOPLE_WHO_CAN_SIGN_IN', permission: 'user.manage' },
   { href: '/config/roles', label: 'UI_ROLES', description: 'UI_WHAT_EACH_ROLE_CAN_DO', permission: 'role.manage' },
   { href: '/config/locks', label: 'UI_LOCKS', description: 'UI_RECORDS_BEING_EDITED_NOW', permission: 'lock.release' },
+  { href: '/config/health', label: 'UI_SYSTEM_HEALTH', description: 'UI_SYSTEM_HEALTH_DESCRIPTION', permission: 'system.health' },
 ]
 // Rules that change how other screens behave, rather than lists of values
 const CONFIG_TABLES = [

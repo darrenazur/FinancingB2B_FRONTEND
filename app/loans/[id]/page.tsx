@@ -239,7 +239,7 @@ export default async function LoanPage({ params }: { params: Promise<{ id: strin
 
       {payoff && (
         <p role="status" className="mb-8 rounded-2xl border border-line bg-elevated px-5 py-4 text-base text-body">
-          {t('UI_PAYOFF_BANNER', { date: formatDate(payoff.date), number: payoff.interestInstallments, interest: money(payoff.interestCancelled), reason: payoff.reason })}
+          {t(payoff.interestInstallments === 0 ? 'UI_PAYOFF_BANNER_NONE' : 'UI_PAYOFF_BANNER', { date: formatDate(payoff.date), number: payoff.interestInstallments, interest: money(payoff.interestCancelled), reason: payoff.reason })}
         </p>
       )}
 
@@ -420,7 +420,7 @@ export default async function LoanPage({ params }: { params: Promise<{ id: strin
               {payoffs.map(item => (
                 <tr key={item.id}>
                   <td className={`${CELL} whitespace-nowrap font-medium text-ink`}>{formatDate(item.date)}</td>
-                  <td className={CELL}>{t('UI_PAYOFF_KEPT_VALUE', { number: item.interestInstallments })}</td>
+                  <td className={CELL}>{item.interestInstallments === 0 ? t('UI_PAYOFF_KEPT_NONE') : t('UI_PAYOFF_KEPT_VALUE', { number: item.interestInstallments })}</td>
                   <td className={MONEY_CELL}>{money(item.interestCancelled)}</td>
                   <td className={MONEY_CELL}>
                     <p>{money(item.fee)}</p>

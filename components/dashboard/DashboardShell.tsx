@@ -5,6 +5,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { CurrentUser } from '../../lib/api/session'
 import { can } from '../../lib/permissions'
 import { useNotices } from '../NotificationBell'
+import SessionWatch from '../SessionWatch'
 import Sidebar from '../Sidebar'
 import type { Theme } from '../ThemeSwitch'
 import Topbar from '../Topbar'
@@ -85,6 +86,7 @@ export default function DashboardShell({ user, theme, children }: DashboardShell
 
   return (
     <div className="flex h-screen overflow-hidden">
+      {user && <SessionWatch />}
       <Sidebar user={user} theme={theme} open={sidebarOpen} onClose={() => setSidebarOpen(false)} notices={notices} />
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         <Topbar onMenuClick={() => setSidebarOpen(true)} notices={notices} />
