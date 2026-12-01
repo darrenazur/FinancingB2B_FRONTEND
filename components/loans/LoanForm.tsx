@@ -4,12 +4,14 @@ import { useState } from 'react'
 import { saveLoan } from '../../app/loans/actions'
 import type { BizOption } from '../../lib/api/business'
 import type { Loan, LoanLookups, Option } from '../../lib/api/financing'
+import { overLimit, type ExposureCheck } from '../../lib/business/risk'
 import { daysBetween, formatDate, formatMoney, manilaToday, sumMoney, toAmount } from '../../lib/format'
 import { newRequestKey } from '../../lib/requestKey'
 import DatePicker from '../forms/DatePicker'
 import FormDialog, { decimalOnly, Field, INPUT, useFields } from '../forms/FormDialog'
 import TablePicker from '../forms/TablePicker'
 import CoMakerList from './CoMakerFields'
+import LoanPreview from './LoanPreview'
 import PromissoryNoteFields from './PromissoryNoteFields'
 import { t } from '../../lib/captions/t'
 
@@ -20,11 +22,12 @@ interface LoanFormProps {
   partners: Option[]
   openLoans: Record<number, number>
   lookups: LoanLookups
+  exposure: ExposureCheck | null
   canBackdate: boolean
   onClose: () => void
 }
 
-export default function LoanForm({ loan, partners, openLoans, lookups, canBackdate, onClose }: LoanFormProps) {
+export default function LoanForm({ loan, partners, openLoans, lookups, exposure, canBackdate, onClose }: LoanFormProps) {
   const [requestKey] = useState(newRequestKey)
   const today = manilaToday()
   const savedDate = loan?.releaseDate.slice(0, 10) ?? today
@@ -80,6 +83,14 @@ export default function LoanForm({ loan, partners, openLoans, lookups, canBackda
     }
   })
 
+  // Advice only, like the credit score: a new loan that puts the borrower over a limit can still be saved
+  const over = !loan && exposure && values.PartnerProfileID && /^\d{1,13}(\.\d{1,2})?$/.test(values.PrincipalAmt)
+    ? overLimit(exposure, Number(values.PartnerProfileID), values.PrincipalAmt) : null
+  const exposureHint = over && exposure ? t('UI_RISK_EXPOSURE_OVER', {
+    amount: formatMoney(over.after), portfolioPct: String(over.portfolioPct), maxPortfolio: String(exposure.maxPortfolioPct),
+    equityPct: String(over.equityPct), maxEquity: String(exposure.maxEquityPct),
+  }) : undefined
+
   // Fixed in Business Settings: a new loan takes it, an edited loan keeps what it was saved with
   const feeLocked = Boolean(lookups.feeSetting)
   const fee = feeOf(values.PrincipalAmt, values.ProcessingFeeType, values.ProcessingFeeValue)
@@ -120,7 +131,7 @@ export default function LoanForm({ loan, partners, openLoans, lookups, canBackda
       )}
 
       <div className={SECTION_GRID}>
-        <Field label={t('UI_PRINCIPAL')}>
+        <Field label={t('UI_PRINCIPAL')} hint={exposureHint}>
           <input
             {...field('PrincipalAmt', decimalOnly(2))}
             required
@@ -217,6 +228,17 @@ export default function LoanForm({ loan, partners, openLoans, lookups, canBackda
         </label>
       )}
       <PromissoryNoteFields loan={loan} purposes={lookups.purposes} />
+      {!loan && (
+        <LoanPreview
+          termLabel={lookups.terms.find(term => String(term.id) === values.TermTypeID)?.label ?? ''}
+          input={{
+            PrincipalAmt: values.PrincipalAmt, InterestRate: values.InterestRate, TermTypeID: values.TermTypeID,
+            TenureDurationID: values.TenureDurationID, SettlementStructID: values.SettlementStructID, ReleaseDate: releaseDate,
+            ProcessingFeeType: values.ProcessingFeeType, ProcessingFeeValue: values.ProcessingFeeValue,
+            ProcessingFeeAdded: values.ProcessingFeeDeducted === 'ADD' ? '1' : '0',
+          }}
+        />
+      )}
       {!loan && <CoMakerList partnerId={values.PartnerProfileID} required={lookups.coMakerRequired} />}
     </FormDialog>
   )

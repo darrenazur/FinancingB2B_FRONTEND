@@ -1,7 +1,7 @@
 import 'server-only'
 import { Audit, AuditRow, readAudit } from '../audit'
 import { BizResource, BizSource } from '../business/resources'
-import { formatDate, formatMoney } from '../format'
+import { formatDate, formatMoney, sumMoney, toAmount } from '../format'
 import { t } from '../captions/t'
 import { getList } from './client'
 
@@ -155,6 +155,48 @@ export async function getCbfContract(id: string): Promise<CbfContract | null> {
   }
 }
 
+export interface StatementContract {
+  id: string; contractNo: string; startDate: string; maturityDate: string; amount: string; monthlyRate: string
+  lockInMonths: string; status: string; investorBearsLoss: boolean; earlyInterest: boolean; lossShare: string
+  dueAtMaturity: string; payoutDate: string; payoutAmount: string; monthsHeld: string; interestEarned: string
+  // Backing as totals only: the business may replace backing loans, and loan details stay inside the business
+  backing: { backed: string; loans: number; overdueLoans: number; overdueAmount: string }
+}
+
+// Investor statement: the investor and every contract (oldest first), with each contract's backing as totals
+export async function getInvestorStatement(id: string) {
+  const [investors, contracts, earned, loans] = await Promise.all([view('investor'), view('cbf'), view('cbf-statement'), view('cbf-loan')])
+  const row = investors.find(item => cell(item.BizInvestorID) === id && !item.Deleted)
+  if (!row) return null
+  const byContract = new Map(earned.map(item => [cell(item.BizCbfID), item]))
+  return {
+    investor: { name: cell(row.Name), contactNo: cell(row.ContactNo), email: cell(row.Email) },
+    contracts: contracts
+      .filter(item => cell(item.BizInvestorID) === id && !item.Deleted)
+      .sort((a, b) => cell(a.StartDate).localeCompare(cell(b.StartDate)))
+      .map((item): StatementContract => {
+        const contractId = cell(item.BizCbfID)
+        const extra = byContract.get(contractId)
+        const parts = loans.filter(loan => cell(loan.BizCbfID) === contractId && !loan.Deleted)
+        const overdue = parts.filter(loan => Boolean(loan.IsOverdue))
+        return {
+          id: contractId, contractNo: cell(item.ContractNo), startDate: cell(item.StartDate), maturityDate: cell(item.MaturityDate),
+          amount: cell(item.Amount), monthlyRate: cell(item.MonthlyRate), lockInMonths: cell(item.LockInMonths), status: cell(item.Status),
+          investorBearsLoss: cell(item.InvestorBearsLoss) === '1', earlyInterest: cell(item.EarlyInterest) === '1',
+          lossShare: cell(item.LossShare), dueAtMaturity: cell(item.DueAtMaturity),
+          payoutDate: cell(item.PayoutDate), payoutAmount: cell(item.PayoutAmount),
+          monthsHeld: cell(extra?.MonthsHeld), interestEarned: cell(extra?.InterestEarned),
+          backing: {
+            backed: cell(item.Backed),
+            loans: parts.length,
+            overdueLoans: overdue.length,
+            overdueAmount: toAmount(sumMoney(overdue.map(loan => cell(loan.Amount) || '0'))),
+          },
+        }
+      }),
+  }
+}
+
 // One live notice for the bell (see NOTIFICATION_VW): Items, Amount, Compare and RefDate mean different things per code
 export interface Notice {
   code: string
@@ -198,6 +240,10 @@ export const getStatements = () => report('statement')
 export const getStatementBanks = () => report('statement-bank')
 // Where the money is: outstanding principal by loan purpose (PURPOSE) and by source of income (INCOME)
 export const getConcentration = () => report('concentration')
+// Risk: each loan with principal still out (borrower, days late), the booked schedule, and the settings
+export const getRiskLoans = () => report('risk-loan')
+export const getSchedule = () => report('schedule')
+export const getBizSettings = async () => Object.fromEntries((await report('setting')).map(row => [row.SettingCd ?? '', row.SettingValue ?? '']))
 
 // Everything the projection reads, as exact text.
 export async function getProjectionInput() {

@@ -93,7 +93,7 @@ export default function BizTable({ resource, rows, options, canEdit }: BizTableP
         rowActions={row => !row.deleted && (canEdit || resource.detailPath) && (
           <div className="flex justify-end gap-2.5">
             {resource.detailPath && (
-              <Link href={`${resource.detailPath}${row.id}`} className={ROW_BUTTON_NEUTRAL}>{t('UI_OPEN')}</Link>
+              <Link href={`${resource.detailPath}${row.id}`} className={ROW_BUTTON_NEUTRAL}>{t(resource.detailLabel ?? 'UI_OPEN')}</Link>
             )}
             {canEdit && (
               <button

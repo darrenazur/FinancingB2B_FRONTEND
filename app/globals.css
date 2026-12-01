@@ -21,6 +21,9 @@
   --red:    #b91c1c;
   --amber:  #b45309;
   --purple: #7e22ce;
+  /* Charts: two series, validated together (CVD ΔE 31 light, 30 dark); not for status */
+  --series-1: #2563eb;
+  --series-2: #f47230;
 
   /* Soft fills behind good and bad states, and the line around a warning */
   --green-soft: #f0fdf4;
@@ -54,6 +57,8 @@
   --red:    #f87171;
   --amber:  #fbbf24;
   --purple: #c084fc;
+  --series-1: #3b82f6;
+  --series-2: #e76624;
 
   --green-soft: #0f2a1a;
   --red-soft:   #3a1414;
@@ -85,6 +90,8 @@
     --red:    #f87171;
     --amber:  #fbbf24;
     --purple: #c084fc;
+    --series-1: #3b82f6;
+    --series-2: #e76624;
 
     --green-soft: #0f2a1a;
     --red-soft:   #3a1414;
@@ -112,6 +119,8 @@
   --color-bad-soft: var(--red-soft);
   --color-bad-line: var(--red-line);
   --color-accent-hover: var(--blue-hover);
+  --color-series-1: var(--series-1);
+  --color-series-2: var(--series-2);
 }
 
 html { font-size: 17px; }
@@ -125,3 +134,15 @@ body {
 ::-webkit-scrollbar { width: 8px; height: 8px; }
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 8px; }
+
+/* Printing: always the light colors on white paper, A4, whatever theme is on screen */
+@media print {
+  @page { size: A4; margin: 12mm; }
+  :root[data-theme], :root:not([data-theme]) {
+    --bg-base: #ffffff; --bg-surface: #ffffff; --bg-elevated: #f0f2f5;
+    --border: #dfe3ea; --border-subtle: #e8ebf0;
+    --text-primary: #111827; --text-secondary: #4b5563; --text-muted: #6b7280;
+    --red: #b91c1c; --green: #15803d; --blue-primary: #2563eb;
+    color-scheme: light;
+  }
+}

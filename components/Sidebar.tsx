@@ -15,6 +15,7 @@ const NAV = [
   { href: '/credit-score', label: 'UI_CREDIT_SCORE', permissions: ['partner.view'], icon: 'M4 19h16M7 16V11m5 5V7m5 9v-3' },
   { href: '/loans', label: 'UI_LOANS', permissions: ['loan.view'], icon: 'M4 7h16v11H4V7Zm0 4h16M8 15h3' },
   { href: '/business', label: 'UI_BUSINESS', permissions: ['business.view'], icon: 'M4 8h16v11H4V8Zm5 0V5h6v3M4 13h16' },
+  { href: '/investors', label: 'UI_INVESTORS', permissions: ['business.view'], icon: 'M12 3v18M16.5 7H10a2.5 2.5 0 0 0 0 5h4a2.5 2.5 0 0 1 0 5H7' },
   { href: '/config', label: 'UI_CONFIGURATION_2', permissions: ['config.view', 'user.manage', 'role.manage', 'lock.release'], icon: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4' },
 ]
 
@@ -32,11 +33,11 @@ export default function Sidebar({ user, theme, open, onClose, notices }: Sidebar
 
   return (
     <>
-      {open && <div className="fixed inset-0 z-20 bg-black/30 lg:hidden" onClick={onClose} />}
+      {open && <div className="fixed inset-0 z-20 bg-black/30 lg:hidden print:hidden" onClick={onClose} />}
 
       <aside
         className={[
-          'fixed left-0 top-0 z-30 flex h-full w-72 flex-col border-r border-line bg-surface transition-transform duration-200',
+          'fixed left-0 top-0 z-30 flex h-full w-72 flex-col border-r border-line bg-surface transition-transform duration-200 print:hidden',
           'lg:relative lg:z-40 lg:translate-x-0',
           open ? 'translate-x-0' : '-translate-x-full',
         ].join(' ')}

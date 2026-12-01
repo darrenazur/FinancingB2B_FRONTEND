@@ -12,7 +12,7 @@ interface TopbarProps {
 // Mobile only: on large screens the sidebar is always visible and each page has its own header.
 export default function Topbar({ onMenuClick, notices }: TopbarProps) {
   return (
-    <header className="flex h-16 shrink-0 items-center gap-3 border-b border-line bg-surface px-4 lg:hidden">
+    <header className="flex h-16 shrink-0 items-center gap-3 border-b border-line bg-surface px-4 lg:hidden print:hidden">
       <button
         onClick={onMenuClick}
         className="flex h-11 w-11 items-center justify-center rounded-xl text-body hover:bg-elevated"

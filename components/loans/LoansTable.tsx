@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { useMemo, useState } from 'react'
 import { closeLoan, processOverdue } from '../../app/loans/actions'
 import type { Loan, LoanLookups, Option } from '../../lib/api/financing'
+import type { ExposureCheck } from '../../lib/business/risk'
 import { compareMoney, formatDate, formatMoney, sumMoney } from '../../lib/format'
 import { can } from '../../lib/permissions'
 import ConfirmAction from '../actions/ConfirmAction'
@@ -122,9 +123,10 @@ interface LoansTableProps {
   lookups: LoanLookups
   users: Option[]
   permissions: string[]
+  exposure: ExposureCheck | null
 }
 
-export default function LoansTable({ loans, verifiedPartners, lookups, users, permissions }: LoansTableProps) {
+export default function LoansTable({ loans, verifiedPartners, lookups, users, permissions, exposure }: LoansTableProps) {
   const [form, setForm] = useState<Loan | 'new' | null>(null)
   // Open loans per partner, for the partner picker on Add loan
   const openLoans = useMemo(() => {
@@ -208,6 +210,7 @@ export default function LoansTable({ loans, verifiedPartners, lookups, users, pe
           partners={verifiedPartners}
           openLoans={openLoans}
           lookups={lookups}
+          exposure={exposure}
           canBackdate={can(permissions, 'loan.backdate')}
           onClose={() => setForm(null)}
         />

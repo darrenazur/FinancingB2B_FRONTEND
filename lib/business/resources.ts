@@ -28,6 +28,8 @@ export interface BizColumn {
 
 export interface BizResource {
   key: string
+  // 'investors' = shown under the Investors menu, not under Business > Records
+  menu?: 'investors'
   label: string
   description: string
   idField: string
@@ -44,6 +46,8 @@ export interface BizResource {
   removeWording?: boolean
   // Rows open a page of their own at this path + the row id (an Open button on each row)
   detailPath?: string
+  // Wording for that button, when it isn't "Open"
+  detailLabel?: string
 }
 
 const remarks: BizField = { name: 'Remarks', label: 'UI_REMARKS', type: 'longtext' }
@@ -234,6 +238,9 @@ export const BIZ_RESOURCES: BizResource[] = [
   },
   {
     key: 'investor',
+    menu: 'investors',
+    detailPath: '/investors/statement/',
+    detailLabel: 'UI_IS_BUTTON',
     label: 'UI_INVESTORS',
     description: 'UI_INVESTORS_DESCRIPTION',
     idField: 'BizInvestorID',
@@ -259,13 +266,14 @@ export const BIZ_RESOURCES: BizResource[] = [
   },
   {
     key: 'cbf',
+    menu: 'investors',
     label: 'UI_CBF_CONTRACTS',
     description: 'UI_CBF_CONTRACTS_DESCRIPTION',
     idField: 'BizCbfID',
     titleField: 'InvestorName',
     canAdd: true,
     canDelete: true,
-    detailPath: '/business/cbf-contract/',
+    detailPath: '/investors/contract/',
     sources: ['investor'],
     // The contract number comes from the CBF number range when the contract is added
     fields: [
@@ -296,6 +304,7 @@ export const BIZ_RESOURCES: BizResource[] = [
   },
   {
     key: 'cbf-loan',
+    menu: 'investors',
     label: 'UI_CBF_LOANS',
     description: 'UI_CBF_LOANS_DESCRIPTION',
     idField: 'BizCbfLoanID',
@@ -326,6 +335,7 @@ export const BIZ_RESOURCES: BizResource[] = [
   },
   {
     key: 'cbf-payout',
+    menu: 'investors',
     label: 'UI_CBF_PAYOUTS',
     description: 'UI_CBF_PAYOUTS_DESCRIPTION',
     idField: 'BizCbfID',

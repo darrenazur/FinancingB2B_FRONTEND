@@ -12,6 +12,8 @@ export default async function BusinessResourcePage({ params }: { params: Promise
   const { resource: key } = await params
   const resource = findBizResource(key)
   if (!resource) notFound()
+  // The CBF lists moved to the Investors menu; old addresses still work
+  if (resource.menu === 'investors') redirect(`/investors/${resource.key}`)
 
   const permissions = (await getCurrentUser())?.permissions ?? []
   if (!can(permissions, 'business.view')) redirect('/dashboard')

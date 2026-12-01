@@ -22,7 +22,10 @@
 //   quota  = (owner salary + overhead + other + agent fixed pay + bank interest + investor interest
 //             + bank principal + investor principal + target) ÷ (1 − agent commission share)
 //   short  = quota − gross, never below 0; extra loans = short ÷ interest %, released the month before
-//   status = MET (nothing short), STRETCH (extra loans fit in the capital not lent out), SHORT (they don't)
+//   secured = interest due that month on loans already out (less a drop's share); the rest of gross is assumed new lending
+//   release target = (quota − secured) ÷ interest %: new loans that must be out by the end of the month before
+//   status = MET (secured reaches the quota), NEEDS_RELEASE (only with the assumed new lending),
+//            STRETCH (needs more loans that fit in the capital not lent out), SHORT (they don't)
 //
 // What-ifs (the Simulation page only; without them every number above is the same):
 //   money in  = cash put in + new investor money + new bank loans, at the start of its month, so it is lent that month
@@ -386,10 +389,14 @@ export function project(input: ProjectionInput, whatIf?: WhatIf): { rows: Row[];
     }
     const due = scheduled.get(month)
     const duePrincipal = due ? times(due.principal, survive) : ZERO
-    const interestDue = (due ? times(due.interest, survive) : ZERO) + times(lastNew, interestPct)
+    // Interest on loans already out, then on last month's new lending (not released yet: an assumption)
+    const bookedInterest = due ? times(due.interest, survive) : ZERO
+    const interestDue = bookedInterest + times(lastNew, interestPct)
     // A drop in collection: that share comes in next month instead
     const missedPrincipal = risk ? times(duePrincipal, risk.drop) : ZERO
     const missedInterest = risk ? times(interestDue, risk.drop) : ZERO
+    // Gross profit from loans already out only, less the share a drop pushes to next month
+    const securedGross = bookedInterest - (risk ? times(bookedInterest, risk.drop) : ZERO)
     booked = max(ZERO, booked - (duePrincipal - missedPrincipal) - latePrincipal)
     const newLending = max(ZERO, times(usable, utilizationPct) - booked)
     const portfolio = booked + newLending
@@ -418,7 +425,10 @@ export function project(input: ProjectionInput, whatIf?: WhatIf): { rows: Row[];
     const quota = PROBE > commissionOnProbe ? ceilDiv(outflows * PROBE, PROBE - commissionOnProbe) : ZERO
     const short = max(ZERO, quota - gross)
     const extraLending = interestPct > ZERO ? ceilDiv(short * HUNDRED * PCT_SCALE, interestPct) : ZERO
-    const quotaStatus = short === ZERO ? 'MET'
+    // New loans that must be out by the end of the month before, on top of the loans already out, to reach the quota
+    const releaseTarget = interestPct > ZERO ? ceilDiv(max(ZERO, quota - securedGross) * HUNDRED * PCT_SCALE, interestPct) : ZERO
+    const quotaStatus = quota <= securedGross ? 'MET'
+      : short === ZERO ? 'NEEDS_RELEASE'
       : interestPct > ZERO && extraLending <= max(ZERO, usable - portfolio) ? 'STRETCH' : 'SHORT'
 
     rows.push({
@@ -427,6 +437,7 @@ export function project(input: ProjectionInput, whatIf?: WhatIf): { rows: Row[];
       Portfolio: text(portfolio),
       UtilizationPct: usable > ZERO ? pctText(portfolio * HUNDRED * PCT_SCALE / usable) : '',
       InterestIncome: text(gross),
+      SecuredIncome: text(securedGross),
       // Gross profit over the portfolio it came from: the month before's (the first month: the base month's)
       IncomePct: prevPortfolio > ZERO ? pctText(gross * HUNDRED * PCT_SCALE / prevPortfolio) : '',
       OwnerSalary: text(owner),
@@ -443,6 +454,7 @@ export function project(input: ProjectionInput, whatIf?: WhatIf): { rows: Row[];
       CashQuota: text(quota),
       QuotaShort: text(short),
       ExtraLending: text(extraLending),
+      ReleaseTarget: text(releaseTarget),
       QuotaStatus: quotaStatus,
       Reserves: text(reserves),
       BankDebt: text(max(ZERO, bankDebt - bankPrincipal)),

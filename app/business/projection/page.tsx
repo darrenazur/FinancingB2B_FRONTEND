@@ -1,12 +1,13 @@
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
+import MonthPicker from '../../../components/business/MonthPicker'
 import ReportTable, { ReportColumn } from '../../../components/business/ReportTable'
 import { formatMonth, trimNumber } from '../../../components/business/display'
 import PageHeader from '../../../components/PageHeader'
 import { getProjectionInput } from '../../../lib/api/business'
 import { getCurrentUser } from '../../../lib/api/session'
 import { project } from '../../../lib/business/projection'
-import { formatMoney } from '../../../lib/format'
+import { formatMoney, sumMoney, toAmount } from '../../../lib/format'
 import { can } from '../../../lib/permissions'
 import { t } from '../../../lib/captions/t'
 
@@ -16,6 +17,7 @@ const COLUMNS: ReportColumn[] = [
   { name: 'Portfolio', label: 'UI_PORTFOLIO', kind: 'money' },
   { name: 'UtilizationPct', label: 'UI_UTILIZATION', kind: 'percent' },
   { name: 'InterestIncome', label: 'UI_GROSS_PROFIT', kind: 'money' },
+  { name: 'SecuredIncome', label: 'UI_PROJ_SECURED_INCOME', kind: 'money' },
   { name: 'IncomePct', label: 'UI_INCOME_PCT', kind: 'percent' },
   { name: 'OwnerSalary', label: 'UI_OWNER_SALARY', kind: 'money' },
   { name: 'AgentSalary', label: 'UI_AGENT_SALARY', kind: 'money' },
@@ -31,17 +33,24 @@ const COLUMNS: ReportColumn[] = [
   { name: 'CashQuota', label: 'UI_PROJ_QUOTA', kind: 'money', strong: true },
   { name: 'QuotaShort', label: 'UI_PROJ_QUOTA_SHORT', kind: 'money' },
   { name: 'ExtraLending', label: 'UI_PROJ_EXTRA_LENDING', kind: 'money' },
+  { name: 'ReleaseTarget', label: 'UI_PROJ_RELEASE_TARGET', kind: 'money', strong: true },
   { name: 'QuotaStatus', label: 'UI_PROJ_QUOTA_STATUS', kind: 'text' },
   { name: 'Reserves', label: 'UI_ALL_FUNDS', kind: 'money' },
   { name: 'BankDebt', label: 'UI_BANK_DEBT_LEFT', kind: 'money' },
   { name: 'InvestorDebt', label: 'UI_INVESTOR_DEBT', kind: 'money' },
 ]
 
-export default async function ProjectionPage() {
+// Shown only when actual months are: which rows are actual, this month so far, or projected
+const KIND: ReportColumn = { name: 'RowKind', label: 'UI_PROJ_ROW_KIND', kind: 'text' }
+
+// Projected months, after the actual months from ?from=YYYY-MM (none = projected months only)
+export default async function ProjectionPage({ searchParams }: { searchParams: Promise<{ from?: string }> }) {
   const permissions = (await getCurrentUser())?.permissions ?? []
   if (!can(permissions, 'business.view')) redirect('/dashboard')
 
-  const result = project(await getProjectionInput())
+  const { from } = await searchParams
+  const input = await getProjectionInput()
+  const result = project(input)
   const a = result?.assumptions
   const assumptions: [string, string][] = a ? [
     ['UI_PROJ_START', formatMonth(a.startMonth)],
@@ -58,7 +67,29 @@ export default async function ProjectionPage() {
     ['UI_PROJ_BANK_LOANS', String(a.openBankLoans)],
     ['UI_PROJ_INVESTOR_CONTRACTS', String(a.openContracts)],
   ] : []
-  const rows = (result?.rows ?? []).map(row => ({ ...row, QuotaStatus: t(`UI_PROJ_QUOTA_IS_${row.QuotaStatus}`) }))
+  // Actual months come newest first; the newest is this month, still in progress
+  const actualMonths = input.months.map(row => (row.MonthStart ?? '').slice(0, 7)).filter(Boolean)
+  const shownFrom = from && actualMonths.includes(from) ? from : ''
+  // This month: interest still to collect on loans already out (the schedule leaves out what was paid),
+  // and with what came in so far, the month's gross profit from loans already out
+  const stillDue = (month: string) => input.schedule.find(row => (row.MonthStart ?? '').slice(0, 7) === month.slice(0, 7))?.InterestDue || '0'
+  const actual = shownFrom
+    ? input.months.filter(row => (row.MonthStart ?? '').slice(0, 7) >= shownFrom).reverse()
+      .map((row, index, list) => {
+        if (index < list.length - 1) return { ...row, RowKind: t('UI_PROJ_ROW_ACTUAL') }
+        const due = stillDue(row.MonthStart ?? '')
+        return {
+          ...row,
+          RowKind: t('UI_PROJ_ROW_SO_FAR', { amount: formatMoney(due) }),
+          SecuredIncome: toAmount(sumMoney([row.InterestIncome || '0', due])),
+        }
+      })
+    : []
+  const projected = (result?.rows ?? []).map(row => ({
+    ...row, RowKind: t('UI_PROJ_ROW_PROJECTED'), QuotaStatus: t(`UI_PROJ_QUOTA_IS_${row.QuotaStatus}`),
+  }))
+  const rows = [...actual, ...projected]
+  const columns = shownFrom ? [COLUMNS[0], KIND, ...COLUMNS.slice(1)] : COLUMNS
 
   return (
     <>
@@ -86,7 +117,11 @@ export default async function ProjectionPage() {
         </section>
       )}
 
-      <ReportTable columns={COLUMNS} rows={rows} keyOf={row => row.MonthStart ?? ''} />
+      <div className="mb-5">
+        <MonthPicker months={input.months.map(row => row.MonthStart ?? '')} value={shownFrom}
+          label="UI_PROJ_SHOW_FROM" param="from" noneLabel="UI_PROJ_SHOW_NONE" />
+      </div>
+      <ReportTable columns={columns} rows={rows} keyOf={row => row.MonthStart ?? ''} />
     </>
   )
 }
