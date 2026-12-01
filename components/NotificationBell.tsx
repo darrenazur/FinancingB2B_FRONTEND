@@ -1,7 +1,6 @@
 'use client'
 
 import Link from 'next/link'
-import { usePathname } from 'next/navigation'
 import { useEffect, useRef, useState } from 'react'
 import { loadNotifications } from '../app/notifications/actions'
 import type { Notice } from '../lib/api/business'
@@ -100,22 +99,29 @@ export interface NoticeState {
   showHidden: () => void
 }
 
-// Loaded again on every page change, so counts are never old. Shared by the sidebar bell and the phone bell.
+// Loaded when the app opens, then every 15 seconds. A call on every page change held up the next page.
+// Shared by the sidebar bell and the phone bell.
+const NOTICE_REFRESH_MS = 15_000
+
 export function useNotices(enabled: boolean): NoticeState {
-  const pathname = usePathname()
   const [notices, setNotices] = useState<Notice[]>([])
   const [hidden, setHidden] = useState<Hidden>({})
 
   useEffect(() => {
     if (!enabled) return
     let live = true
-    loadNotifications().then(list => {
+    const load = () => loadNotifications().then(list => {
       if (!live) return
       setNotices(list)
       setHidden(readHidden())
     })
-    return () => { live = false }
-  }, [enabled, pathname])
+    load()
+    const timer = setInterval(load, NOTICE_REFRESH_MS)
+    return () => {
+      live = false
+      clearInterval(timer)
+    }
+  }, [enabled])
 
   const today = manilaToday()
   const alerts = alertsFrom(notices)

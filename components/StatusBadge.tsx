@@ -2,6 +2,7 @@ const TONES = {
   good: 'bg-good-soft text-good',
   neutral: 'bg-elevated text-body',
   bad: 'bg-bad-soft text-bad',
+  warn: 'bg-elevated text-[var(--amber)]',
 }
 
 interface StatusBadgeProps {

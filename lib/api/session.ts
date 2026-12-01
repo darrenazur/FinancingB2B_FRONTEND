@@ -31,6 +31,14 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
   }
 })
 
+// false only when the API says the session ended; a down API throws, so nobody is logged out by a network blip.
+export async function isSessionAlive() {
+  const { response } = await request('/auth-session')
+  if (response.status !== 401) return true
+  ;(await cookies()).delete(SESSION_COOKIE)
+  return false
+}
+
 export async function signIn(username: string, password: string) {
   const list = await headers()
   const { body } = await request('/auth-login', {
@@ -47,7 +55,8 @@ export async function signIn(username: string, password: string) {
   store.set(SESSION_COOKIE, body.Token, {
     httpOnly: true,
     sameSite: 'lax',
-    secure: process.env.NODE_ENV === 'production',
+    // COOKIE_SECURE=false in .env.local lets phones sign in over http on the Wi-Fi; https keeps it secure
+    secure: process.env.COOKIE_SECURE ? process.env.COOKIE_SECURE === 'true' : process.env.NODE_ENV === 'production',
     path: '/',
     maxAge: Number(body.Hours) * 60 * 60,
   })

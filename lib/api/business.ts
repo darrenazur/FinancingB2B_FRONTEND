@@ -32,10 +32,11 @@ export interface BizFund {
 }
 
 // Dates come as ISO text; the screens use YYYY-MM-DD. Money is already exact text.
+// char columns come padded ("IN " for IN), so the trailing spaces are dropped.
 function cell(value: ApiValue | undefined): string {
   if (value === null || value === undefined) return ''
   if (typeof value === 'boolean') return value ? '1' : '0'
-  const text = String(value)
+  const text = String(value).trimEnd()
   return /^\d{4}-\d{2}-\d{2}T/.test(text) ? text.slice(0, 10) : text
 }
 

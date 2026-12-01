@@ -45,7 +45,7 @@ function PayoffForm({ loanId, loanNo, currency, installments, lateFees, feeSetti
   })
   const lastNo = Math.max(0, ...split.map(item => item.number))
   // Already due, interest paid, or no longer open: these keep their interest
-  const minKeep = Math.max(1, ...split
+  const minKeep = Math.max(0, ...split
     .filter(item => item.dueDate.slice(0, 10) <= today || item.interestPaid > ZERO || item.status !== 'ACTIVE')
     .map(item => item.number))
 
@@ -67,7 +67,7 @@ function PayoffForm({ loanId, loanNo, currency, installments, lateFees, feeSetti
 
   const rows: [string, string, string?][] = [
     [t('UI_PAYOFF_PRINCIPAL_LEFT'), money(principalLeft)],
-    [t('UI_PAYOFF_INTEREST_KEPT', { number: keep }), money(interestKept)],
+    [keep === 0 ? t('UI_PAYOFF_INTEREST_KEPT_NONE') : t('UI_PAYOFF_INTEREST_KEPT', { number: keep }), money(interestKept)],
     ...(fees > ZERO ? [[t('UI_PAYOFF_LATE_FEES'), money(fees)] as [string, string]] : []),
     [t('UI_PAYOFF_TO_PAY'), money(toPay), t('UI_PAYOFF_TO_PAY_WORKING', { principal: money(principalLeft), interest: money(interestKept), fees: money(fees) })],
     ...(fee !== null && fee > ZERO ? [[t('UI_PAYOFF_FEE_RECEIVED'), money(fee), values.PretermFeeType === 'PCT'
@@ -81,7 +81,7 @@ function PayoffForm({ loanId, loanNo, currency, installments, lateFees, feeSetti
       <p className="text-base text-muted">{t('UI_PAYOFF_INTRO')}</p>
       <Field label={t('UI_PAYOFF_KEEP')} hint={t('UI_PAYOFF_KEEP_HINT')}>
         <select {...field('InterestInstallments')} required className={INPUT}>
-          {counts.map(count => <option key={count} value={count}>{t('UI_PAYOFF_KEEP_OPTION', { count, total: lastNo })}</option>)}
+          {counts.map(count => <option key={count} value={count}>{count === 0 ? t('UI_PAYOFF_KEEP_NONE', { total: lastNo }) : t('UI_PAYOFF_KEEP_OPTION', { count, total: lastNo })}</option>)}
         </select>
       </Field>
       <Field label={t('UI_PRETERM_FEE')} hint={feeSetting ? t('UI_PRETERM_FEE_FROM_SETTINGS') : undefined}>

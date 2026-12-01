@@ -73,3 +73,9 @@ export async function changePassword(_previous: SaveState, formData: FormData): 
   revalidatePath('/', 'layout')
   redirect('/dashboard')
 }
+
+export async function revokeSession(id: number): Promise<SaveState> {
+  const result = await write('/session-revoke', 'POST', { AdminSessionID: id })
+  if (result.ok) revalidatePath('/config/health')
+  return result
+}
