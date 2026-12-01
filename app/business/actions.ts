@@ -15,6 +15,7 @@ async function write(path: string, payload: object): Promise<SaveState> {
     return { ok: false, error: t('UI_CANT_REACH_THE_API_CHECK_THAT_IT_IS_RUNNING') }
   }
   revalidatePath('/business', 'layout')
+  revalidatePath('/investors', 'layout')
   return { ok: true, error: null }
 }
 

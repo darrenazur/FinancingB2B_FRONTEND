@@ -1,7 +1,7 @@
 'use server'
 
 import { revalidatePath } from 'next/cache'
-import { send } from '../../lib/api/client'
+import { request, send } from '../../lib/api/client'
 import { type CoMaker, getLatestCoMakers } from '../../lib/api/financing'
 import { readableError } from '../../lib/api/messages'
 import { SaveState } from '../../lib/config/resources'
@@ -112,6 +112,21 @@ export async function latestCoMakers(partnerId: number): Promise<{ ok: true; coM
     return { ok: true, coMakers: await getLatestCoMakers(partnerId) }
   } catch {
     return { ok: false, error: t('UI_CANT_REACH_THE_API_CHECK_THAT_IT_IS_RUNNING') }
+  }
+}
+
+// Add loan > Preview payment terms: the plan the save would make. Nothing is saved
+export async function previewLoan(input: Record<string, string>) {
+  try {
+    const { response, body } = await request(`/loan-preview?${new URLSearchParams(input)}`)
+    if (response.ok && body?.result === 1) {
+      const rows = (body.message as Record<string, unknown>[]).map(row =>
+        Object.fromEntries(Object.entries(row).map(([name, value]) => [name, value === null ? '' : String(value)])))
+      return { ok: true as const, rows }
+    }
+    return { ok: false as const, error: readableError(String(body?.message ?? '')) }
+  } catch {
+    return { ok: false as const, error: t('UI_CANT_REACH_THE_API_CHECK_THAT_IT_IS_RUNNING') }
   }
 }
 

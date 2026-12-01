@@ -48,6 +48,10 @@ export default async function BusinessPage() {
             <p className="text-lg font-semibold text-ink">{t('UI_SIMULATION')}</p>
             <p className="mt-2 text-base text-body">{t('UI_SIMULATION_DESCRIPTION')}</p>
           </Link>
+          <Link href="/business/risk" className="rounded-2xl border border-line bg-surface p-7 transition-colors hover:border-accent">
+            <p className="text-lg font-semibold text-ink">{t('UI_RISK')}</p>
+            <p className="mt-2 text-base text-body">{t('UI_RISK_DESCRIPTION')}</p>
+          </Link>
         </div>
       </section>
 
@@ -61,7 +65,7 @@ export default async function BusinessPage() {
       <section className="mb-10">
         <h2 className="mb-4 text-xl font-semibold tracking-tight text-ink">{t('UI_RECORDS')}</h2>
         <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-4">
-          {BIZ_RESOURCES.map(resource => (
+          {BIZ_RESOURCES.filter(resource => !resource.menu).map(resource => (
             <Link
               key={resource.key}
               href={`/business/${resource.key}`}

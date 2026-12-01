@@ -51,11 +51,11 @@ function alertsFrom(notices: Notice[]): Alert[] {
   }
   const maturing = by.get('CBF_MATURING')
   if (maturing && maturing.items > 0) {
-    list.push({ key: 'CBF_MATURING', title: t('UI_NOTICE_TITLE_CBF_MATURING'), amount: money(maturing.amount), detail: t('UI_NOTICE_CBF_MATURING', { count: maturing.items, date: formatDate(maturing.refDate) }), href: '/business/cbf', size: maturing.items })
+    list.push({ key: 'CBF_MATURING', title: t('UI_NOTICE_TITLE_CBF_MATURING'), amount: money(maturing.amount), detail: t('UI_NOTICE_CBF_MATURING', { count: maturing.items, date: formatDate(maturing.refDate) }), href: '/investors/cbf', size: maturing.items })
   }
   const past = by.get('CBF_PAST_MATURITY')
   if (past && past.items > 0) {
-    list.push({ key: 'CBF_PAST_MATURITY', title: t('UI_NOTICE_TITLE_CBF_PAST'), amount: money(past.amount), detail: t('UI_NOTICE_CBF_PAST', { count: past.items, date: formatDate(past.refDate) }), href: '/business/cbf-payout', size: past.items })
+    list.push({ key: 'CBF_PAST_MATURITY', title: t('UI_NOTICE_TITLE_CBF_PAST'), amount: money(past.amount), detail: t('UI_NOTICE_CBF_PAST', { count: past.items, date: formatDate(past.refDate) }), href: '/investors/cbf-payout', size: past.items })
   }
   const pending = by.get('PARTNER_PENDING')
   if (pending && pending.items > 0) {
