@@ -132,7 +132,8 @@ export default function BizForm({ resource, row, title, options, onClose, fixed 
   }
 
   return (
-    <FormDialog title={`${title} · ${t(resource.label)}`} action={saveBizRecord.bind(null, resource.key, row?.id ?? null)} onClose={onClose}>
+    <FormDialog title={`${title} · ${t(resource.label)}`} action={saveBizRecord.bind(null, resource.key, row?.id ?? null)} onClose={onClose}
+      wide={resource.fields.some(field => field.picker)}>
       {fixed && Object.entries(fixed).map(([name, value]) => <input key={name} type="hidden" name={name} value={value} />)}
       {shown.map(field => (
         <Field key={field.name} label={t(field.label)} hint={field.hint ? t(field.hint) : undefined}>

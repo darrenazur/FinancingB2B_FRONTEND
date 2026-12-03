@@ -5,14 +5,14 @@ import { sumMoney } from '../format'
 type Row = Record<string, string>
 const ZERO = BigInt(0)
 
-export interface Exposure { partnerId: number; name: string; loans: number; principal: bigint; daysLate: number }
+export interface Exposure { partnerId: number; name: string; loans: number; principal: bigint; daysLate: number; grade: string }
 
 // One row per borrower, the most owed first; days late = the latest of their loans
 export function exposures(rows: Row[]): Exposure[] {
   const byPartner = new Map<number, Exposure>()
   for (const row of rows) {
     const id = Number(row.PartnerProfileID)
-    const item = byPartner.get(id) ?? { partnerId: id, name: row.PartnerName ?? '', loans: 0, principal: ZERO, daysLate: 0 }
+    const item = byPartner.get(id) ?? { partnerId: id, name: row.PartnerName ?? '', loans: 0, principal: ZERO, daysLate: 0, grade: row.Grade || 'NEW' }
     item.loans += 1
     item.principal += sumMoney([row.OutstandingPrincipal || '0'])
     item.daysLate = Math.max(item.daysLate, Number(row.DaysLate) || 0)
@@ -59,4 +59,114 @@ export function overLimit(check: ExposureCheck, partnerId: number, principal: st
   const equityPct = share(after, sumMoney([check.equity]))
   const over = (check.maxPortfolioPct > 0 && portfolioPct > check.maxPortfolioPct) || (check.maxEquityPct > 0 && equityPct > check.maxEquityPct)
   return over ? { after, portfolioPct, equityPct } : null
+}
+
+const MILLION = BigInt(1_000_000)
+
+// Stress test: the top borrowers stop paying the principal still out; recovery % comes off the loss.
+// Bank and investor money is still owed in full, so the loss comes out of equity.
+export interface StressRow { count: number; lost: bigint; equityAfter: bigint; equityLostPct: number; debtToEquity: number | null }
+const keepOf = (recoveryPct: number) => BigInt(Math.round((100 - Math.min(Math.max(recoveryPct, 0), 100)) * 10000))
+const ratio = (part: bigint, whole: bigint) => (whole > ZERO ? Number((part * BigInt(100)) / whole) / 100 : null)
+
+export function stress(items: Exposure[], equity: bigint, liabilities: bigint, recoveryPct: number, counts = [1, 3, 5, 10]): StressRow[] {
+  const keep = keepOf(recoveryPct)
+  return counts.filter(count => count <= items.length).map(count => {
+    const lost = (items.slice(0, count).reduce((sum, item) => sum + item.principal, ZERO) * keep) / MILLION
+    const equityAfter = equity - lost
+    return { count, lost, equityAfter, equityLostPct: share(lost, equity), debtToEquity: ratio(liabilities, equityAfter) }
+  })
+}
+
+// The fewest top borrowers whose loss (after recovery) reaches equity; null when even all of them do not
+export function wipeoutCount(items: Exposure[], equity: bigint, recoveryPct: number): number | null {
+  const keep = keepOf(recoveryPct)
+  let lost = ZERO
+  for (const [index, item] of items.entries()) {
+    lost += (item.principal * keep) / MILLION
+    if (lost >= equity) return index + 1
+  }
+  return null
+}
+
+// Historical VaR, monthly: net loss rate = (write-offs − investor share) ÷ portfolio for each finished month from
+// the start month; VaR = the confidence-percentile rate × today's portfolio. Until minMonths exist, ready = false.
+export function monthlyVar(statements: Row[], fromMonth: string, thisMonth: string, confidencePct: number, minMonths: number, portfolio: bigint) {
+  const rates = statements
+    .filter(row => (row.MonthStart ?? '').slice(0, 7) >= fromMonth && (row.MonthStart ?? '').slice(0, 7) < thisMonth)
+    .map(row => ({ portfolio: sumMoney([row.Portfolio || '0']), loss: sumMoney([row.WriteOffs || '0']) - sumMoney([row.InvestorLossShare || '0']) }))
+    .filter(month => month.portfolio > ZERO)
+    .map(month => ((month.loss > ZERO ? month.loss : ZERO) * MILLION) / month.portfolio)
+    .sort((a, b) => (a > b ? 1 : a < b ? -1 : 0))
+  const amountAt = (rate: bigint) => (portfolio * rate) / MILLION
+  const pct = (rate: bigint) => Number(rate) / 10000
+  const worst = rates.at(-1) ?? ZERO
+  const at = rates[Math.max(Math.ceil((confidencePct / 100) * rates.length) - 1, 0)] ?? ZERO
+  return {
+    months: rates.length, ready: rates.length >= minMonths,
+    varPct: pct(at), varAmount: amountAt(at), worstPct: pct(worst), worstAmount: amountAt(worst),
+  }
+}
+
+// ===== Monte Carlo VaR: simulated defaults, not history =====
+// Each run draws one shared "economy" shock Z and one shock per borrower; a borrower defaults when
+// sqrt(rho)*Z + sqrt(1-rho)*e < inverseNormal(PD) (one-factor model: in a bad run many borrowers fail together).
+// Loss = principal x (100 - recovery)%. A fixed seed keeps the result the same on every refresh.
+export interface McBorrower { principal: bigint; pdPct: number }
+export interface McResult { expectedLoss: bigint; varAmount: bigint; shortfall: bigint; simulations: number }
+const CENT = BigInt(1000)   // lib/format money is scaled by 100,000; this turns it into centavos
+const clamp = (value: number, low: number, high: number) => Math.min(Math.max(value, low), high)
+
+function seeded(seed: number) {   // mulberry32
+  let a = seed >>> 0
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0
+    let x = Math.imul(a ^ (a >>> 15), a | 1)
+    x ^= x + Math.imul(x ^ (x >>> 7), x | 61)
+    return ((x ^ (x >>> 14)) >>> 0) / 4294967296
+  }
+}
+const gaussian = (next: () => number) => Math.sqrt(-2 * Math.log(next() || 1e-12)) * Math.cos(2 * Math.PI * next())
+
+// Inverse of the standard normal distribution: Acklam's approximation, error about 1e-9
+function inverseNormal(p: number) {
+  const a = [-39.69683028665376, 220.9460984245205, -275.9285104469687, 138.357751867269, -30.66479806614716, 2.506628277459239]
+  const b = [-54.47609879822406, 161.5858368580409, -155.6989798598866, 66.80131188771972, -13.28068155288572]
+  const c = [-0.007784894002430293, -0.3223964580411365, -2.400758277161838, -2.549732539343734, 4.374664141464968, 2.938163982698783]
+  const d = [0.007784695709041462, 0.3224671290700398, 2.445134137142996, 3.754408661907416]
+  const tail = (q: number) => (((((c[0] * q + c[1]) * q + c[2]) * q + c[3]) * q + c[4]) * q + c[5]) / ((((d[0] * q + d[1]) * q + d[2]) * q + d[3]) * q + 1)
+  if (p < 0.02425) return tail(Math.sqrt(-2 * Math.log(p)))
+  if (p > 1 - 0.02425) return -tail(Math.sqrt(-2 * Math.log(1 - p)))
+  const q = p - 0.5
+  const r = q * q
+  return ((((((a[0] * r + a[1]) * r + a[2]) * r + a[3]) * r + a[4]) * r + a[5]) * q) / (((((b[0] * r + b[1]) * r + b[2]) * r + b[3]) * r + b[4]) * r + 1)
+}
+
+export function monteCarloVar(borrowers: McBorrower[], options: {
+  horizonMonths: number; correlationPct: number; recoveryPct: number; confidencePct: number; simulations: number
+}): McResult {
+  const keep = (100 - clamp(options.recoveryPct, 0, 100)) / 100
+  const rho = clamp(options.correlationPct, 0, 99) / 100
+  const months = Math.max(Math.trunc(options.horizonMonths) || 1, 1)
+  const runs = clamp(Math.trunc(options.simulations) || 10000, 1000, 100000)
+  const items = borrowers.map(borrower => {
+    const pd = 1 - (1 - clamp(borrower.pdPct, 0, 100) / 100) ** months
+    return { cents: Number(borrower.principal / CENT), limit: pd <= 0 ? -Infinity : pd >= 1 ? Infinity : inverseNormal(pd) }
+  })
+  const next = seeded(20261203)
+  const shared = Math.sqrt(rho)
+  const own = Math.sqrt(1 - rho)
+  const losses = new Float64Array(runs)   // centavos
+  for (let run = 0; run < runs; run++) {
+    const economy = gaussian(next)
+    let lost = 0
+    for (const item of items) if (shared * economy + own * gaussian(next) < item.limit) lost += item.cents
+    losses[run] = Math.round(lost * keep)
+  }
+  losses.sort()
+  const at = Math.max(Math.ceil((clamp(options.confidencePct, 50, 99.9) / 100) * runs) - 1, 0)
+  const worst = losses.subarray(at)
+  const average = (values: Float64Array) => values.reduce((sum, value) => sum + value, 0) / (values.length || 1)
+  const money = (cents: number) => BigInt(Math.round(cents)) * CENT
+  return { expectedLoss: money(average(losses)), varAmount: money(losses[at] ?? 0), shortfall: money(average(worst)), simulations: runs }
 }

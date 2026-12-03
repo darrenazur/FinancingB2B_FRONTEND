@@ -5,11 +5,12 @@ import ExposureTable, { type ExposureRow } from '../../../components/business/Ex
 import MonthPicker from '../../../components/business/MonthPicker'
 import ReportTable, { type ReportColumn } from '../../../components/business/ReportTable'
 import { AgingChart, ExposureChart, LadderChart } from '../../../components/business/RiskCharts'
+import StressForm from '../../../components/business/StressForm'
 import PageHeader from '../../../components/PageHeader'
 import StatCard from '../../../components/StatCard'
-import { getBizSettings, getDashboard, getRiskLoans, getSchedule } from '../../../lib/api/business'
+import { getBizSettings, getDashboard, getRiskLoans, getSchedule, getStatements } from '../../../lib/api/business'
 import { getCurrentUser } from '../../../lib/api/session'
-import { aging, exposures, hhi, par30, share } from '../../../lib/business/risk'
+import { aging, exposures, hhi, monteCarloVar, monthlyVar, par30, share, stress, wipeoutCount } from '../../../lib/business/risk'
 import { formatMoney, manilaToday, sumMoney, toAmount } from '../../../lib/format'
 import { can } from '../../../lib/permissions'
 import { t } from '../../../lib/captions/t'
@@ -24,12 +25,15 @@ const SECTION = 'mb-8 rounded-2xl border border-line bg-surface p-6'
 const ZERO = BigInt(0)
 
 // Where the money is exposed: largest borrowers, late loans, and money coming back each month
-export default async function RiskPage({ searchParams }: { searchParams: Promise<{ from?: string }> }) {
-  const { from } = await searchParams
+export default async function RiskPage({ searchParams }: {
+  searchParams: Promise<{ from?: string; top?: string; recovery?: string; pick?: string | string[]
+    corr?: string; months?: string; pdx?: string; sims?: string; conf?: string }>
+}) {
+  const { from, top, recovery, pick, corr, months, pdx, sims, conf } = await searchParams
   const permissions = (await getCurrentUser())?.permissions ?? []
   if (!can(permissions, 'business.view')) redirect('/dashboard')
 
-  const [loans, dashboard, schedule, settings] = await Promise.all([getRiskLoans(), getDashboard(), getSchedule(), getBizSettings()])
+  const [loans, dashboard, schedule, settings, statements] = await Promise.all([getRiskLoans(), getDashboard(), getSchedule(), getBizSettings(), getStatements()])
   const items = exposures(loans)
   const total = items.reduce((sum, item) => sum + item.principal, ZERO)
   const equity = sumMoney([dashboard?.Equity || '0'])
@@ -47,6 +51,65 @@ export default async function RiskPage({ searchParams }: { searchParams: Promise
       over: (maxPortfolioPct > 0 && pct > maxPortfolioPct) || (maxEquityPct > 0 && eqPct > maxEquityPct),
     }
   })
+
+  // Stress test and VaR (settings: RISK_STRESS_RECOVERY_PCT, RISK_VAR_CONFIDENCE_PCT, RISK_VAR_MIN_MONTHS, RISK_VAR_START_YYYYMM)
+  // Recovery: ?recovery= (0–100) tries a value on this page only; otherwise the setting
+  const settingRecovery = Number(settings.RISK_STRESS_RECOVERY_PCT) || 0
+  const askedRecovery = Number(recovery)
+  const recoveryPct = recovery && askedRecovery >= 0 && askedRecovery <= 100 ? askedRecovery : settingRecovery
+  const recoveryOptions = [...new Set([0, 10, 25, 50, 75, settingRecovery, recoveryPct])].sort((a, b) => a - b)
+  // ?top=N adds a row; ?pick=<partner id> (many) tests chosen borrowers together
+  const topN = Math.trunc(Number(top))
+  const customTop = topN >= 1 && topN <= items.length ? topN : 0
+  const counts = [...new Set([1, 3, 5, 10, ...(customTop ? [customTop] : [])])].sort((a, b) => a - b)
+  const pickedIds = new Set((Array.isArray(pick) ? pick : pick ? [pick] : []).map(Number).filter(Number.isInteger))
+  const picked = items.filter(item => pickedIds.has(item.partnerId))
+  const liabilities = sumMoney([dashboard?.BankDebt || '0', dashboard?.InvestorDebt || '0'])
+  const stressRows = stress(items, equity, liabilities, recoveryPct, counts)
+  const pickedRow = picked.length ? stress(picked, equity, liabilities, recoveryPct, [picked.length])[0] : null
+  const wipeout = wipeoutCount(items, equity, recoveryPct)
+  // A URL value in range tries it on this page only; otherwise the setting
+  const fromUrl = (raw: string | undefined, low: number, high: number, fallback: number) => {
+    const value = Number(raw)
+    return raw && Number.isFinite(value) && value >= low && value <= high ? value : fallback
+  }
+  const settingConfidence = Number(settings.RISK_VAR_CONFIDENCE_PCT) || 95
+  const settingCorrelation = Number(settings.RISK_MC_CORRELATION_PCT) || 0
+  const settingMonths = Math.max(Math.trunc(Number(settings.RISK_MC_HORIZON_MONTHS)) || 1, 1)
+  const settingSims = Number(settings.RISK_MC_SIMULATIONS) || 10000
+  const confidence = fromUrl(conf, 50, 99.9, settingConfidence)
+  const minMonths = Number(settings.RISK_VAR_MIN_MONTHS) || 12
+  const startCode = String(Math.trunc(Number(settings.RISK_VAR_START_YYYYMM) || 202611))
+  const varFrom = `${startCode.slice(0, 4)}-${startCode.slice(4, 6)}`
+  const risk = monthlyVar(statements, varFrom, manilaToday().slice(0, 7), confidence, minMonths, total)
+  const debtToEquity = (value: number | null) => (value === null ? t('UI_RISK_STRESS_WIPED') : `${value}x`)
+
+  // Monte Carlo VaR: default chance a month per grade (settings RISK_MC_PD_<grade>_PCT; no grade = NEW)
+  const mcCorrelation = fromUrl(corr, 0, 99, settingCorrelation)
+  const mcMonths = Math.trunc(fromUrl(months, 1, 60, settingMonths))
+  const pdTimes = fromUrl(pdx, 0, 10, 1)
+  const mcSims = Math.trunc(fromUrl(sims, 1000, 100000, settingSims))
+  const pdOf = (grade: string) => Math.min((Number(settings['RISK_MC_PD_' + grade + '_PCT'] ?? settings.RISK_MC_PD_NEW_PCT) || 0) * pdTimes, 100)
+  const grades = ['A', 'B', 'C', 'D', 'E', 'NEW'].map(grade => {
+    const group = items.filter(item => item.grade === grade)
+    return { grade, borrowers: group.length, principal: group.reduce((sum, item) => sum + item.principal, ZERO), pd: pdOf(grade) }
+  }).filter(row => row.borrowers > 0)
+  const mc = monteCarloVar(items.map(item => ({ principal: item.principal, pdPct: pdOf(item.grade) })), {
+    horizonMonths: mcMonths, correlationPct: mcCorrelation, recoveryPct, confidencePct: confidence, simulations: mcSims,
+  })
+
+  // Dropdown choices: the usual values plus the setting (marked) and the current one
+  const choices = (base: number[], setting: number | null, current: number, label: (n: number) => string) =>
+    [...new Set([...base, ...(setting === null ? [] : [setting]), current])].sort((a, b) => a - b)
+      .map(n => ({ value: String(n), label: n === setting ? t('UI_SETTING_MARK', { value: label(n) }) : label(n), isSetting: n === setting }))
+  const pctLabel = (n: number) => t('UI_PCT_VALUE', { pct: String(n) })
+  const mcSelects = [
+    { param: 'corr', label: t('UI_RISK_MC_CORRELATION'), value: String(mcCorrelation), options: choices([0, 15, 30, 50], settingCorrelation, mcCorrelation, pctLabel) },
+    { param: 'months', label: t('UI_RISK_MC_HORIZON'), value: String(mcMonths), options: choices([1, 3, 6, 12], settingMonths, mcMonths, n => t('UI_RISK_MC_MONTHS_VALUE', { months: String(n) })) },
+    { param: 'pdx', label: t('UI_RISK_MC_TIMES'), value: String(pdTimes), options: choices([0.5, 1, 2, 3], 1, pdTimes, n => t('UI_RISK_MC_TIMES_VALUE', { times: String(n) })) },
+    { param: 'sims', label: t('UI_RISK_MC_SIMULATIONS'), value: String(mcSims), options: choices([1000, 10000, 50000, 100000], settingSims, mcSims, n => n.toLocaleString('en')) },
+    { param: 'conf', label: t('UI_RISK_CONFIDENCE'), value: String(confidence), options: choices([90, 95, 99], settingConfidence, confidence, pctLabel) },
+  ]
 
   // Ladder: everything due before the start month in one first column, then the start month on (months with money only).
   // Start = ?from=YYYY-MM, else this month. Nothing is dropped, so the total is the same whatever the start.
@@ -90,6 +153,102 @@ export default async function RiskPage({ searchParams }: { searchParams: Promise
               <ExposureChart items={items} total={total} equity={equity} maxPortfolioPct={maxPortfolioPct} maxEquityPct={maxEquityPct} />
               <ExposureTable rows={allRows} />
             </>}
+      </section>
+
+      <section className={SECTION}>
+        <h2 className="mb-1 text-lg font-semibold text-ink">{t('UI_RISK_STRESS')}</h2>
+        <p className="mb-5 text-sm text-muted">{t('UI_RISK_STRESS_NOTE', { recovery: String(recoveryPct) })}</p>
+        <StressForm
+          borrowers={items.map(item => ({ id: item.partnerId, name: item.name, amount: formatMoney(item.principal) }))}
+          top={customTop} recovery={recoveryPct} settingRecovery={settingRecovery} recoveryOptions={recoveryOptions}
+          picked={[...pickedIds]} from={from} selects={mcSelects}
+        />
+        <div className="mb-5 grid gap-5 sm:grid-cols-2">
+          <StatCard label={t('UI_RISK_WIPEOUT')} value={wipeout === null ? t('UI_RISK_WIPEOUT_NONE') : String(wipeout)}
+            hint={t('UI_RISK_WIPEOUT_HINT', { equity: formatMoney(equity) })} />
+          {risk.ready
+            ? <StatCard label={t('UI_RISK_VAR', { confidence: String(confidence) })} value={formatMoney(risk.varAmount)}
+                hint={t('UI_RISK_VAR_HINT', { confidence: String(confidence), pct: String(risk.varPct), months: String(risk.months), from: formatMonth(`${varFrom}-01`) })} />
+            : <StatCard label={t('UI_RISK_VAR', { confidence: String(confidence) })} value={t('UI_RISK_VAR_WAITING', { min: String(minMonths) })}
+                hint={t('UI_RISK_VAR_WAITING_HINT', { months: String(risk.months), min: String(minMonths), from: formatMonth(`${varFrom}-01`), worstPct: String(risk.worstPct), worst: formatMoney(risk.worstAmount) })} />}
+        </div>
+        {items.length === 0 ? <p className="text-muted">{t('UI_NO_RECORDS_YET')}</p> : (
+          <div className="overflow-x-auto rounded-xl border border-line">
+            <table className="w-full text-left text-sm">
+              <thead><tr className="text-muted">
+                <th className="px-3 py-2 font-medium">{t('UI_RISK_STRESS_SCENARIO')}</th>
+                <th className="px-3 py-2 text-right font-medium">{t('UI_RISK_STRESS_LOST')}</th>
+                <th className="px-3 py-2 text-right font-medium">{t('UI_RISK_STRESS_EQUITY_AFTER')}</th>
+                <th className="px-3 py-2 text-right font-medium">{t('UI_RISK_STRESS_EQUITY_LOST')}</th>
+                <th className="px-3 py-2 text-right font-medium">{t('UI_RISK_STRESS_DE')}</th>
+              </tr></thead>
+              <tbody className="divide-y divide-line">
+                <tr>
+                  <td className="px-3 py-2 text-ink">{t('UI_RISK_STRESS_NOW')}</td>
+                  <td className="px-3 py-2 text-right tabular-nums text-body">—</td>
+                  <td className="px-3 py-2 text-right tabular-nums text-body">{formatMoney(equity)}</td>
+                  <td className="px-3 py-2 text-right tabular-nums text-body">—</td>
+                  <td className="px-3 py-2 text-right tabular-nums text-body">{debtToEquity(equity > ZERO ? Number((liabilities * BigInt(100)) / equity) / 100 : null)}</td>
+                </tr>
+                {stressRows.map(row => (
+                  <tr key={row.count}>
+                    <td className="px-3 py-2 text-ink">{t('UI_RISK_STRESS_TOP', { count: String(row.count) })}</td>
+                    <td className="px-3 py-2 text-right tabular-nums text-body">{formatMoney(row.lost)}</td>
+                    <td className={`px-3 py-2 text-right tabular-nums ${row.equityAfter < ZERO ? 'font-semibold text-bad' : 'text-body'}`}>{formatMoney(row.equityAfter)}</td>
+                    <td className={`px-3 py-2 text-right tabular-nums ${row.equityLostPct >= 100 ? 'font-semibold text-bad' : 'text-body'}`}>{row.equityLostPct}%</td>
+                    <td className="px-3 py-2 text-right tabular-nums text-body">{debtToEquity(row.debtToEquity)}</td>
+                  </tr>
+                ))}
+                {pickedRow && (
+                  <tr className="bg-elevated">
+                    <td className="px-3 py-2 font-medium text-ink">{t('UI_RISK_STRESS_PICKED', { count: String(pickedRow.count) })}</td>
+                    <td className="px-3 py-2 text-right tabular-nums text-body">{formatMoney(pickedRow.lost)}</td>
+                    <td className={`px-3 py-2 text-right tabular-nums ${pickedRow.equityAfter < ZERO ? 'font-semibold text-bad' : 'text-body'}`}>{formatMoney(pickedRow.equityAfter)}</td>
+                    <td className={`px-3 py-2 text-right tabular-nums ${pickedRow.equityLostPct >= 100 ? 'font-semibold text-bad' : 'text-body'}`}>{pickedRow.equityLostPct}%</td>
+                    <td className="px-3 py-2 text-right tabular-nums text-body">{debtToEquity(pickedRow.debtToEquity)}</td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {items.length > 0 && (
+          <>
+            <h3 className="mb-1 mt-8 text-base font-semibold text-ink">{t('UI_RISK_MC')}</h3>
+            <p className="mb-4 text-sm text-muted">
+              {t('UI_RISK_MC_NOTE', { simulations: String(mc.simulations), months: String(mcMonths), correlation: String(mcCorrelation), recovery: String(recoveryPct) })}
+            </p>
+            {pdTimes !== 1 && <p className="mb-4 text-sm font-medium text-ink">{t('UI_RISK_MC_TIMES_NOTE', { times: String(pdTimes) })}</p>}
+            <div className="mb-4 grid gap-5 sm:grid-cols-3">
+              <StatCard label={t('UI_RISK_MC_EL')} value={formatMoney(mc.expectedLoss)} hint={t('UI_RISK_MC_EL_HINT')} />
+              <StatCard label={t('UI_RISK_MC_VAR', { confidence: String(confidence) })} value={formatMoney(mc.varAmount)}
+                hint={t('UI_RISK_MC_VAR_HINT', { confidence: String(confidence), equityPct: String(share(mc.varAmount, equity)) })} />
+              <StatCard label={t('UI_RISK_MC_ES', { confidence: String(confidence) })} value={formatMoney(mc.shortfall)}
+                hint={t('UI_RISK_MC_ES_HINT', { confidence: String(confidence) })} />
+            </div>
+            <div className="overflow-x-auto rounded-xl border border-line">
+              <table className="w-full text-left text-sm">
+                <thead><tr className="text-muted">
+                  <th className="px-3 py-2 font-medium">{t('UI_RISK_MC_GRADE')}</th>
+                  <th className="px-3 py-2 text-right font-medium">{t('UI_RISK_MC_BORROWERS')}</th>
+                  <th className="px-3 py-2 text-right font-medium">{t('UI_PRINCIPAL')}</th>
+                  <th className="px-3 py-2 text-right font-medium">{t('UI_RISK_MC_PD')}</th>
+                </tr></thead>
+                <tbody className="divide-y divide-line">
+                  {grades.map(row => (
+                    <tr key={row.grade}>
+                      <td className="px-3 py-2 text-ink">{row.grade}</td>
+                      <td className="px-3 py-2 text-right tabular-nums text-body">{row.borrowers}</td>
+                      <td className="px-3 py-2 text-right tabular-nums text-body">{formatMoney(row.principal)}</td>
+                      <td className="px-3 py-2 text-right tabular-nums text-body">{t('UI_PCT_VALUE', { pct: String(row.pd) })}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
       </section>
 
       <section className={SECTION}>

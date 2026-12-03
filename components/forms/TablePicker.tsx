@@ -81,7 +81,7 @@ export default function TablePicker({ name, value, required, headers, options, o
             aria-label={searchLabel ?? t('UI_SEARCH_LOANS')}
             className={INPUT}
           />
-          <div className="max-h-80 overflow-auto rounded-lg border border-line">
+          <div className="max-h-[50vh] overflow-auto rounded-lg border border-line">
             <table className="w-full min-w-[40rem] text-left text-sm">
               <thead className="sticky top-0 bg-surface shadow-[0_1px_0_var(--border)]">
                 <tr className="text-muted">
