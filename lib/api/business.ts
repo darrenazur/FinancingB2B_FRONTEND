@@ -159,6 +159,8 @@ export interface StatementContract {
   id: string; contractNo: string; startDate: string; maturityDate: string; amount: string; monthlyRate: string
   lockInMonths: string; status: string; investorBearsLoss: boolean; earlyInterest: boolean; lossShare: string
   dueAtMaturity: string; payoutDate: string; payoutAmount: string; monthsHeld: string; interestEarned: string
+  // Monthly interest already paid to the investor (it comes off the payout)
+  interestCredited: string
   // Backing as totals only: the business may replace backing loans, and loan details stay inside the business
   backing: { backed: string; loans: number; overdueLoans: number; overdueAmount: string }
 }
@@ -185,7 +187,7 @@ export async function getInvestorStatement(id: string) {
           investorBearsLoss: cell(item.InvestorBearsLoss) === '1', earlyInterest: cell(item.EarlyInterest) === '1',
           lossShare: cell(item.LossShare), dueAtMaturity: cell(item.DueAtMaturity),
           payoutDate: cell(item.PayoutDate), payoutAmount: cell(item.PayoutAmount),
-          monthsHeld: cell(extra?.MonthsHeld), interestEarned: cell(extra?.InterestEarned),
+          monthsHeld: cell(extra?.MonthsHeld), interestEarned: cell(extra?.InterestEarned), interestCredited: cell(extra?.InterestCredited),
           backing: {
             backed: cell(item.Backed),
             loans: parts.length,

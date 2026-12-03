@@ -1,5 +1,6 @@
 import Link from 'next/link'
 import { notFound, redirect } from 'next/navigation'
+import ContractPicker from '../../../../components/business/ContractPicker'
 import { displayValue } from '../../../../components/business/display'
 import PrintButton from '../../../../components/PrintButton'
 import { getInvestorStatement, type StatementContract } from '../../../../lib/api/business'
@@ -8,25 +9,33 @@ import { formatDate, formatMoney, manilaToday, sumMoney } from '../../../../lib/
 import { can } from '../../../../lib/permissions'
 import { t } from '../../../../lib/captions/t'
 
-const TH = 'px-3 py-2 font-medium'
-const TD = 'px-3 py-2 tabular-nums text-body'
+const TH = 'px-3 py-2 font-medium print:px-1.5 print:py-1'
+const TD = 'px-3 py-2 tabular-nums text-body print:px-1.5 print:py-1'
 const BOX = 'rounded-xl border border-line p-4'
 
 // Printable statement for one investor, as of today. Backing shows as totals only (no loan numbers, no borrower names).
-export default async function InvestorStatementPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function InvestorStatementPage({ params, searchParams }: {
+  params: Promise<{ id: string }>; searchParams: Promise<{ contract?: string }>
+}) {
   const { id } = await params
+  const { contract } = await searchParams
   const permissions = (await getCurrentUser())?.permissions ?? []
   if (!can(permissions, 'business.view')) redirect('/dashboard')
   const found = await getInvestorStatement(id)
   if (!found) notFound()
 
-  const { investor, contracts } = found
+  const { investor } = found
+  // ?contract=<id> shows (and prints) one contract only; an unknown id falls back to all
+  const chosen = found.contracts.find(c => String(c.id) === contract)
+  const contracts = chosen ? [chosen] : found.contracts
   const today = manilaToday()
   const open = contracts.filter(c => c.status !== 'PAID')
   const placed = sumMoney(open.map(c => c.amount))
   const earned = sumMoney(open.map(c => c.interestEarned || '0'))
   const due = sumMoney(open.map(c => c.dueAtMaturity || '0'))
+  // Payouts made plus every monthly interest credit (open and paid contracts)
   const paidOut = sumMoney(contracts.filter(c => c.status === 'PAID').map(c => c.payoutAmount || '0'))
+    + sumMoney(contracts.map(c => c.interestCredited || '0'))
   const next = open.map(c => c.maturityDate).sort()[0]
   const label = (c: StatementContract) => c.contractNo || formatDate(c.startDate)
   const summary: [string, string, string][] = [
@@ -42,6 +51,18 @@ export default async function InvestorStatementPage({ params }: { params: Promis
         <Link href="/investors/investor" className="text-base font-medium text-accent-strong hover:underline">{t('UI_INVESTORS')}</Link>
         <PrintButton />
       </div>
+
+      {found.contracts.length > 1 && (
+        <div className="mb-4 print:hidden">
+          <ContractPicker
+            value={chosen ? String(chosen.id) : ''}
+            contracts={found.contracts.map(c => ({
+              value: String(c.id),
+              label: `${label(c)} · ${t('UI_IS_TERM_VALUE', { start: formatDate(c.startDate), end: formatDate(c.maturityDate) })} · ${displayValue('cbfStatus', c.status)}`,
+            }))}
+          />
+        </div>
+      )}
 
       <article className="flex flex-col gap-6 rounded-2xl border border-line bg-surface p-8 print:gap-4 print:border-0 print:p-0">
         <header className="flex flex-wrap items-start justify-between gap-4 border-b border-line pb-4">
@@ -81,6 +102,7 @@ export default async function InvestorStatementPage({ params }: { params: Promis
                     <th className={`${TH} text-right`}>{t('UI_MONTHLY_RATE')}</th>
                     <th className={`${TH} text-right`}>{t('UI_IS_MONTHS_HELD')}</th>
                     <th className={`${TH} text-right`}>{t('UI_IS_INTEREST_EARNED')}</th>
+                    <th className={`${TH} text-right`}>{t('UI_INTEREST_CREDITED')}</th>
                     <th className={`${TH} text-right`}>{t('UI_INVESTOR_LOSS_SHARE')}</th>
                     <th className={`${TH} text-right`}>{t('UI_DUE_AT_MATURITY')}</th>
                     <th className={TH}>{t('UI_STATUS')}</th>
@@ -94,6 +116,7 @@ export default async function InvestorStatementPage({ params }: { params: Promis
                         <td className={`${TD} text-right`}>{displayValue('percent', c.monthlyRate)}</td>
                         <td className={`${TD} text-right`}>{t('UI_IS_MONTHS_OF', { held: c.monthsHeld || '0', lockIn: c.lockInMonths })}</td>
                         <td className={`${TD} text-right`}>{formatMoney(c.interestEarned || '0')}</td>
+                        <td className={`${TD} text-right`}>{formatMoney(c.interestCredited || '0')}</td>
                         <td className={`${TD} text-right`}>{formatMoney(c.lossShare || '0')}</td>
                         <td className={`${TD} text-right font-medium text-ink`}>{c.status === 'PAID' ? '—' : formatMoney(c.dueAtMaturity || '0')}</td>
                         <td className={TD}>
@@ -115,7 +138,7 @@ export default async function InvestorStatementPage({ params }: { params: Promis
                     <li key={c.id}>
                       {t('UI_IS_BACKING_LINE', {
                         contract: label(c), backed: formatMoney(c.backing.backed || '0'), amount: formatMoney(c.amount),
-                        loans: c.backing.loans, overdue: c.backing.overdueLoans, overdueAmount: formatMoney(c.backing.overdueAmount),
+                        loans: c.backing.loans,
                       })}
                     </li>
                   ))}

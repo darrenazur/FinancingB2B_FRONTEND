@@ -48,6 +48,8 @@ export interface BizResource {
   detailPath?: string
   // Wording for that button, when it isn't "Open"
   detailLabel?: string
+  // Rows can't be edited (no Edit button): a wrong row is removed and added again
+  noEdit?: boolean
 }
 
 const remarks: BizField = { name: 'Remarks', label: 'UI_REMARKS', type: 'longtext' }
@@ -355,10 +357,36 @@ export const BIZ_RESOURCES: BizResource[] = [
       { name: 'MaturityDate', label: 'UI_MATURITY_DATE', kind: 'date' },
       { name: 'Status', label: 'UI_STATUS', kind: 'cbfStatus' },
       { name: 'LossShare', label: 'UI_INVESTOR_LOSS_SHARE', kind: 'money' },
+      { name: 'InterestCredited', label: 'UI_INTEREST_CREDITED', kind: 'money' },
       { name: 'DueAtMaturity', label: 'UI_DUE_AT_MATURITY', kind: 'money' },
       { name: 'PayoutToday', label: 'UI_PAYOUT_TODAY', kind: 'money' },
       { name: 'PayoutDate', label: 'UI_PAYOUT_DATE', kind: 'date' },
       { name: 'PayoutAmount', label: 'UI_PAYOUT_AMOUNT', kind: 'money' },
+    ],
+  },
+  {
+    // One month's interest paid to an investor before the payout; the amount is always amount × rate
+    key: 'cbf-interest',
+    menu: 'investors',
+    label: 'UI_CBF_INTEREST_CREDITS',
+    description: 'UI_CBF_INTEREST_CREDITS_DESCRIPTION',
+    idField: 'BizCbfInterestID',
+    titleField: 'ContractName',
+    canAdd: true,
+    canDelete: true,
+    removeWording: true,
+    noEdit: true,
+    sources: ['cbf'],
+    fields: [
+      { name: 'BizCbfID', label: 'UI_CBF_CONTRACT', type: 'select', source: 'cbf', required: true },
+      { name: 'CreditDate', label: 'UI_CREDIT_DATE', type: 'date', required: true },
+      remarks,
+    ],
+    columns: [
+      { name: 'ContractName', label: 'UI_CBF_CONTRACT', kind: 'text' },
+      { name: 'CreditDate', label: 'UI_CREDIT_DATE', kind: 'date' },
+      { name: 'Amount', label: 'UI_AMOUNT', kind: 'money' },
+      { name: 'Remarks', label: 'UI_REMARKS', kind: 'text' },
     ],
   },
   {

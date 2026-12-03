@@ -95,7 +95,7 @@ export default function BizTable({ resource, rows, options, canEdit }: BizTableP
             {resource.detailPath && (
               <Link href={`${resource.detailPath}${row.id}`} className={ROW_BUTTON_NEUTRAL}>{t(resource.detailLabel ?? 'UI_OPEN')}</Link>
             )}
-            {canEdit && (
+            {canEdit && !resource.noEdit && (
               <button
                 onClick={() => setEditing(row)}
                 className={ROW_BUTTON_NEUTRAL}

@@ -137,7 +137,9 @@ body {
 
 /* Printing: always the light colors on white paper, A4, whatever theme is on screen */
 @media print {
-  @page { size: A4; margin: 12mm; }
+  /* No page margin = the browser has no room for its date/time header and URL footer */
+  @page { size: A4; margin: 0; }
+  body { padding: 12mm; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
   :root[data-theme], :root:not([data-theme]) {
     --bg-base: #ffffff; --bg-surface: #ffffff; --bg-elevated: #f0f2f5;
     --border: #dfe3ea; --border-subtle: #e8ebf0;
