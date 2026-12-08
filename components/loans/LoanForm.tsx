@@ -59,7 +59,7 @@ export default function LoanForm({ loan, partners, openLoans, lookups, exposure,
   const score = lookups.scores[Number(values.PartnerProfileID)]
   const scoreHint = score
     ? t('UI_LOAN_SCORE_HINT', {
-        grade: score.grade === 'NEW' ? t('UI_GRADE_NEW') : t('UI_GRADE_AND_SCORE', { grade: score.grade, score: String(Number(score.finalScore.toFixed(2))) }),
+        grade: score.grade === 'NEW' ? t('UI_GRADE_NEW') : t('UI_GRADE_AND_SCORE', { grade: score.grade, score: String(Number(score.creditScore.toFixed(2))) }),
         max: formatMoney(score.suggestedMax),
       })
     : undefined
@@ -76,7 +76,7 @@ export default function LoanForm({ loan, partners, openLoans, lookups, exposure,
       cells: [
         { text: partner.label },
         { text: s ? (scored ? s.grade : t('UI_GRADE_NEW')) : '—' },
-        { text: scored ? String(Number(s.finalScore.toFixed(2))) : '—', sort: scored ? s.finalScore : -1 },
+        { text: scored ? String(Number(s.creditScore.toFixed(2))) : '—', sort: scored ? s.creditScore : -1 },
         { text: s ? formatMoney(s.suggestedMax) : '—', sort: s ? Number(s.suggestedMax) : -1 },
         { text: String(open), sort: open },
       ],

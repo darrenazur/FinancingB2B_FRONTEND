@@ -134,14 +134,21 @@ export default async function InvestorStatementPage({ params, searchParams }: {
               <section className="break-inside-avoid">
                 <h2 className="mb-2 text-lg font-semibold text-ink">{t('UI_IS_BACKING')}</h2>
                 <ul className="flex list-disc flex-col gap-1 pl-5 text-sm text-body">
-                  {open.map(c => (
-                    <li key={c.id}>
-                      {t('UI_IS_BACKING_LINE', {
-                        contract: label(c), backed: formatMoney(c.backing.backed || '0'), amount: formatMoney(c.amount),
-                        loans: c.backing.loans,
-                      })}
-                    </li>
-                  ))}
+                  {open.map(c => {
+                    const backed = Number(c.backing.backed) || 0
+                    const rest = Math.max(0, Number(c.amount) - backed)
+                    // No loans yet: the general loan portfolio stands behind it. Part loans: say what covers the rest.
+                    const key = c.backing.loans === 0 || backed <= 0 ? 'UI_IS_BACKING_GENERAL'
+                      : rest > 0.004 ? 'UI_IS_BACKING_PART' : 'UI_IS_BACKING_LINE'
+                    return (
+                      <li key={c.id}>
+                        {t(key, {
+                          contract: label(c), backed: formatMoney(String(backed)), amount: formatMoney(c.amount),
+                          loans: c.backing.loans, rest: formatMoney(rest.toFixed(2)),
+                        })}
+                      </li>
+                    )
+                  })}
                 </ul>
               </section>
             )}

@@ -152,6 +152,22 @@ export interface Payoff extends Audit {
   undoReason: string
 }
 
+export interface Extension extends Audit {
+  id: number
+  date: string
+  months: number
+  // Added interest a month, % of the original principal (base)
+  rate: string
+  base: string
+  interestAdded: string
+  principalMoved: string
+  previousMaturity: string
+  newMaturity: string
+  reason: string
+  undoneDate: string | null
+  undoReason: string
+}
+
 export interface Option {
   id: number
   label: string
@@ -189,7 +205,7 @@ export interface FeeSetting {
 // Credit score, worked out live by PARTNERSCORE_VW. Grade NEW = nothing due yet.
 export interface ScoreSummary {
   grade: string
-  finalScore: number
+  creditScore: number
   suggestedMax: string
 }
 
@@ -335,6 +351,21 @@ interface WriteOffRow extends AuditRow {
   Installments: number
   PrincipalWrittenOff: string
   InterestWrittenOff: string
+}
+
+interface ExtensionRow extends AuditRow {
+  LoanExtendID: number
+  ExtendDate: string
+  Months: number
+  InterestRate: string
+  InterestBaseAmt: string
+  InterestAddedAmt: string
+  PrincipalMovedAmt: string
+  PreviousMaturityDate: string
+  NewMaturityDate: string
+  Reason: string
+  UndoneDate: string | null
+  UndoReason: string | null
 }
 
 interface PayoffRow extends AuditRow {
@@ -608,6 +639,28 @@ export async function getPayoffs(loanId: number): Promise<Payoff[]> {
     .sort((a, b) => b.id - a.id)
 }
 
+// Newest first. Several can be in force; only the newest can be undone.
+export async function getExtensions(loanId: number): Promise<Extension[]> {
+  const rows = await getList<ExtensionRow>(`/loan-extend-view/${loanId}`)
+  return rows
+    .map(row => ({
+      id: row.LoanExtendID,
+      date: row.ExtendDate,
+      months: row.Months,
+      rate: row.InterestRate,
+      base: row.InterestBaseAmt,
+      interestAdded: row.InterestAddedAmt,
+      principalMoved: row.PrincipalMovedAmt,
+      previousMaturity: row.PreviousMaturityDate,
+      newMaturity: row.NewMaturityDate,
+      reason: row.Reason,
+      undoneDate: row.UndoneDate,
+      undoReason: row.UndoReason ?? '',
+      ...readAudit(row),
+    }))
+    .sort((a, b) => b.id - a.id)
+}
+
 // The pre-termination fee fixed in Business Settings; null = typed on each pay-off (the SP still applies the setting)
 export async function getPayoffFeeSetting(): Promise<FeeSetting | null> {
   const [row] = await getList<LookupRow>('/loan-payoff-setting-view').catch(() => [])
@@ -675,7 +728,7 @@ export async function getPartnerScores(): Promise<Record<number, ScoreSummary>> 
   const rows = await getList<LookupRow>('/partner-score-view').catch(() => [])
   return Object.fromEntries(rows.map(row => [Number(row.PartnerProfileID), {
     grade: String(row.Grade),
-    finalScore: Number(row.FinalScore),
+    creditScore: Number(row.CreditScore),
     suggestedMax: String(row.SuggestedMax ?? '0'),
   }]))
 }

@@ -7,7 +7,7 @@ import { formatDate } from '../../lib/format'
 import ConfirmAction from '../actions/ConfirmAction'
 import { ROW_BUTTON_NEUTRAL } from '../actions/rowButton'
 import FormDialog from '../forms/FormDialog'
-import { blankCoMaker, CoMakerDraft, CoMakerInputs, draftOf, payloadOf } from './CoMakerFields'
+import { blankCoMaker, CoMakerDraft, CoMakerInputs, draftOf, ID_TYPE_LABELS, payloadOf } from './CoMakerFields'
 import { t } from '../../lib/captions/t'
 
 interface CoMakersSectionProps {
@@ -60,7 +60,7 @@ export default function CoMakersSection({ loanId, loanNo, coMakers, required, ca
                   ['UI_MOBILE_NUMBER', item.contactNo],
                   ['UI_EMAIL', item.email],
                   ['UI_STREET_ADDRESS', item.address],
-                  ['UI_ID_TYPE', item.idType ? `${item.idType}${item.hasIdNumber ? ` · ${t('UI_ID_NUMBER_ON_FILE')}` : ''}` : ''],
+                  ['UI_ID_TYPE', item.idType ? `${ID_TYPE_LABELS[item.idType] ?? item.idType}${item.hasIdNumber ? ` · ${t('UI_ID_NUMBER_ON_FILE')}` : ''}` : ''],
                 ] as [string, string][]).map(([caption, value]) => (
                   <div key={caption} className="contents">
                     <dt className="text-muted">{t(caption)}</dt>

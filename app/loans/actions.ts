@@ -253,6 +253,30 @@ export async function undoPayoff(loanId: number, _previous: SaveState, formData:
   return { ok: true, error: null }
 }
 
+export async function extendLoan(loanId: number, _previous: SaveState, formData: FormData): Promise<SaveState> {
+  const result = await write('POST', '/loan-extend', {
+    FinancingInformationID: loanId,
+    Months: text(formData, 'Months'),
+    InterestRate: text(formData, 'InterestRate'),
+    Reason: text(formData, 'Reason'),
+  })
+
+  if (!result.saved) return result.state
+  refresh()
+  return { ok: true, error: null }
+}
+
+export async function undoExtension(loanId: number, _previous: SaveState, formData: FormData): Promise<SaveState> {
+  const result = await write('POST', '/loan-extend-undo', {
+    FinancingInformationID: loanId,
+    Reason: text(formData, 'reason'),
+  })
+
+  if (!result.saved) return result.state
+  refresh()
+  return { ok: true, error: null }
+}
+
 export async function waivePenalty(
   loanId: number,
   penaltyId: number,

@@ -8,9 +8,9 @@ import { AgingChart, ExposureChart, LadderChart } from '../../../components/busi
 import StressForm from '../../../components/business/StressForm'
 import PageHeader from '../../../components/PageHeader'
 import StatCard from '../../../components/StatCard'
-import { getBizSettings, getDashboard, getRiskLoans, getSchedule, getStatements } from '../../../lib/api/business'
+import { getBizSettings, getCollectionRate, getDashboard, getRiskLoans, getSchedule, getStatements } from '../../../lib/api/business'
 import { getCurrentUser } from '../../../lib/api/session'
-import { aging, exposures, hhi, monteCarloVar, monthlyVar, par30, share, stress, wipeoutCount } from '../../../lib/business/risk'
+import { aging, collectionRate, exposures, hhi, linked, locations, monteCarloVar, monthlyVar, par30, periodPd, share, stress, wipeoutCount } from '../../../lib/business/risk'
 import { formatMoney, manilaToday, sumMoney, toAmount } from '../../../lib/format'
 import { can } from '../../../lib/permissions'
 import { t } from '../../../lib/captions/t'
@@ -33,7 +33,9 @@ export default async function RiskPage({ searchParams }: {
   const permissions = (await getCurrentUser())?.permissions ?? []
   if (!can(permissions, 'business.view')) redirect('/dashboard')
 
-  const [loans, dashboard, schedule, settings, statements] = await Promise.all([getRiskLoans(), getDashboard(), getSchedule(), getBizSettings(), getStatements()])
+  const [loans, dashboard, schedule, settings, statements, collections] = await Promise.all([
+    getRiskLoans(), getDashboard(), getSchedule(), getBizSettings(), getStatements(), getCollectionRate(),
+  ])
   const items = exposures(loans)
   const total = items.reduce((sum, item) => sum + item.principal, ZERO)
   const equity = sumMoney([dashboard?.Equity || '0'])
@@ -92,11 +94,27 @@ export default async function RiskPage({ searchParams }: {
   const pdOf = (grade: string) => Math.min((Number(settings['RISK_MC_PD_' + grade + '_PCT'] ?? settings.RISK_MC_PD_NEW_PCT) || 0) * pdTimes, 100)
   const grades = ['A', 'B', 'C', 'D', 'E', 'NEW'].map(grade => {
     const group = items.filter(item => item.grade === grade)
-    return { grade, borrowers: group.length, principal: group.reduce((sum, item) => sum + item.principal, ZERO), pd: pdOf(grade) }
+    return { grade, borrowers: group.length, principal: group.reduce((sum, item) => sum + item.principal, ZERO), pd: pdOf(grade), period: periodPd(pdOf(grade), mcMonths) }
   }).filter(row => row.borrowers > 0)
   const mc = monteCarloVar(items.map(item => ({ principal: item.principal, pdPct: pdOf(item.grade) })), {
     horizonMonths: mcMonths, correlationPct: mcCorrelation, recoveryPct, confidencePct: confidence, simulations: mcSims,
   })
+  // Monte Carlo VaR by borrower: who drives the worst runs, the biggest contribution first
+  const keepPct = 100 - recoveryPct
+  const byBorrower = items.map((item, index) => {
+    const period = periodPd(pdOf(item.grade), mcMonths)
+    const expected = BigInt(Math.round(Number(item.principal / BigInt(1000)) * (period / 100) * (keepPct / 100))) * BigInt(1000)
+    return { ...item, period, expected, ...mc.tail[index] }
+  }).sort((a, b) => (b.shortfall > a.shortfall ? 1 : b.shortfall < a.shortfall ? -1 : 0))
+  const pct2 = (value: number) => t('UI_PCT_VALUE', { pct: String(Math.round(value * 100) / 100) })
+
+  // Phase 2: where borrowers are, who links them, and how much comes in on time (from the VaR start month)
+  const places = locations(loans)
+  const placeName = (row: { province: string; city: string }) =>
+    [row.province, row.city].filter(Boolean).join(', ') || t('UI_RISK_NO_LOCATION')
+  const links = linked(loans)
+  const collection = collectionRate(collections, varFrom)
+  const graceDays = Number(settings.SCORE_GRACE_DAYS) || 0
 
   // Dropdown choices: the usual values plus the setting (marked) and the current one
   const choices = (base: number[], setting: number | null, current: number, label: (n: number) => string) =>
@@ -153,6 +171,73 @@ export default async function RiskPage({ searchParams }: {
               <ExposureChart items={items} total={total} equity={equity} maxPortfolioPct={maxPortfolioPct} maxEquityPct={maxEquityPct} />
               <ExposureTable rows={allRows} />
             </>}
+      </section>
+
+      <section className={SECTION}>
+        <h2 className="mb-1 text-lg font-semibold text-ink">{t('UI_RISK_LOCATION')}</h2>
+        <p className="mb-5 text-sm text-muted">{t('UI_RISK_LOCATION_NOTE')}</p>
+        {places.length === 0 ? <p className="text-muted">{t('UI_NO_RECORDS_YET')}</p> : (
+          <>
+            <div className="mb-5 grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
+              <StatCard label={t('UI_RISK_LOCATION_TOP')} value={pct2(share(places[0].principal, total))}
+                hint={t('UI_RISK_LOCATION_TOP_HINT', { place: placeName(places[0]), amount: formatMoney(places[0].principal), total: formatMoney(total) })} />
+            </div>
+            <div className="overflow-x-auto rounded-xl border border-line">
+              <table className="w-full text-left text-sm">
+                <thead><tr className="text-muted">
+                  <th className="px-3 py-2 font-medium">{t('UI_RISK_PROVINCE')}</th>
+                  <th className="px-3 py-2 font-medium">{t('UI_RISK_CITY')}</th>
+                  <th className="px-3 py-2 text-right font-medium">{t('UI_RISK_MC_BORROWERS')}</th>
+                  <th className="px-3 py-2 text-right font-medium">{t('UI_PRINCIPAL')}</th>
+                  <th className="px-3 py-2 text-right font-medium">{t('UI_RISK_COL_PCT_PORTFOLIO')}</th>
+                </tr></thead>
+                <tbody className="divide-y divide-line">
+                  {places.map(row => (
+                    <tr key={`${row.province}|${row.city}`}>
+                      <td className="px-3 py-2 text-ink">{row.province || t('UI_RISK_NO_LOCATION')}</td>
+                      <td className="px-3 py-2 text-ink">{row.city || t('UI_RISK_NO_LOCATION')}</td>
+                      <td className="px-3 py-2 text-right tabular-nums text-body">{row.borrowers}</td>
+                      <td className="px-3 py-2 text-right tabular-nums text-body">{formatMoney(row.principal)}</td>
+                      <td className="px-3 py-2 text-right tabular-nums text-body">{pct2(share(row.principal, total))}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
+      </section>
+
+      <section className={SECTION}>
+        <h2 className="mb-1 text-lg font-semibold text-ink">{t('UI_RISK_LINKED')}</h2>
+        <p className="mb-5 text-sm text-muted">{t('UI_RISK_LINKED_NOTE')}</p>
+        {links.groups.length === 0 ? <p className="text-muted">{t('UI_NO_RECORDS_YET')}</p> : (
+          <div className="overflow-x-auto rounded-xl border border-line">
+            <table className="w-full text-left text-sm">
+              <thead><tr className="text-muted">
+                <th className="px-3 py-2 font-medium">{t('UI_RISK_RECOMMENDER')}</th>
+                <th className="px-3 py-2 text-right font-medium">{t('UI_RISK_MC_BORROWERS')}</th>
+                <th className="px-3 py-2 text-right font-medium">{t('UI_PRINCIPAL')}</th>
+                <th className="px-3 py-2 text-right font-medium">{t('UI_RISK_COL_PCT_PORTFOLIO')}</th>
+              </tr></thead>
+              <tbody className="divide-y divide-line">
+                {links.groups.map(row => (
+                  <tr key={row.name || '-'}>
+                    <td className={`px-3 py-2 ${row.name ? 'text-ink' : 'text-muted'}`}>{row.name || t('UI_RISK_NO_RECOMMENDER')}</td>
+                    <td className="px-3 py-2 text-right tabular-nums text-body">{row.borrowers}</td>
+                    <td className="px-3 py-2 text-right tabular-nums text-body">{formatMoney(row.principal)}</td>
+                    <td className="px-3 py-2 text-right tabular-nums text-body">{pct2(share(row.principal, total))}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        <p className="mt-3 text-sm text-body">
+          {links.coMakers > 0
+            ? t('UI_RISK_COMAKERS_WHO_OWE', { count: String(links.coMakers), loans: String(links.coMakerLoans) })
+            : t('UI_RISK_COMAKERS_NONE')}
+        </p>
       </section>
 
       <section className={SECTION}>
@@ -220,6 +305,29 @@ export default async function RiskPage({ searchParams }: {
               {t('UI_RISK_MC_NOTE', { simulations: String(mc.simulations), months: String(mcMonths), correlation: String(mcCorrelation), recovery: String(recoveryPct) })}
             </p>
             {pdTimes !== 1 && <p className="mb-4 text-sm font-medium text-ink">{t('UI_RISK_MC_TIMES_NOTE', { times: String(pdTimes) })}</p>}
+            <details className="mb-4 rounded-xl border border-line bg-elevated p-4">
+              <summary className="cursor-pointer text-sm font-medium text-ink">{t('UI_RISK_MC_GLOSSARY')}</summary>
+              <dl className="mt-3 grid gap-x-6 gap-y-3 sm:grid-cols-[max-content_1fr]">
+                {[
+                  [t('UI_RISK_STRESS_RECOVERY'), t('UI_RISK_MC_DESC_RECOVERY')],
+                  [t('UI_RISK_MC_CORRELATION'), t('UI_RISK_MC_DESC_CORRELATION')],
+                  [t('UI_RISK_MC_HORIZON'), t('UI_RISK_MC_DESC_HORIZON')],
+                  [t('UI_RISK_MC_TIMES'), t('UI_RISK_MC_DESC_TIMES')],
+                  [t('UI_RISK_MC_PD'), t('UI_RISK_MC_DESC_PD')],
+                  [t('UI_RISK_MC_SIMULATIONS'), t('UI_RISK_MC_DESC_SIMULATIONS')],
+                  [t('UI_RISK_CONFIDENCE'), t('UI_RISK_MC_DESC_CONFIDENCE')],
+                  [t('UI_RISK_MC_EL'), t('UI_RISK_MC_DESC_EL')],
+                  [t('UI_RISK_MC_VAR', { confidence: String(confidence) }), t('UI_RISK_MC_DESC_VAR')],
+                  [t('UI_RISK_MC_ES', { confidence: String(confidence) }), t('UI_RISK_MC_DESC_ES')],
+                  [t('UI_RISK_MC_CONTRIBUTION'), t('UI_RISK_MC_DESC_CONTRIBUTION')],
+                ].map(([label, text]) => (
+                  <div key={label} className="contents">
+                    <dt className="text-sm font-medium text-ink">{label}</dt>
+                    <dd className="text-sm text-body">{text}</dd>
+                  </div>
+                ))}
+              </dl>
+            </details>
             <div className="mb-4 grid gap-5 sm:grid-cols-3">
               <StatCard label={t('UI_RISK_MC_EL')} value={formatMoney(mc.expectedLoss)} hint={t('UI_RISK_MC_EL_HINT')} />
               <StatCard label={t('UI_RISK_MC_VAR', { confidence: String(confidence) })} value={formatMoney(mc.varAmount)}
@@ -234,6 +342,7 @@ export default async function RiskPage({ searchParams }: {
                   <th className="px-3 py-2 text-right font-medium">{t('UI_RISK_MC_BORROWERS')}</th>
                   <th className="px-3 py-2 text-right font-medium">{t('UI_PRINCIPAL')}</th>
                   <th className="px-3 py-2 text-right font-medium">{t('UI_RISK_MC_PD')}</th>
+                  <th className="px-3 py-2 text-right font-medium">{t('UI_RISK_MC_PERIOD', { months: String(mcMonths) })}</th>
                 </tr></thead>
                 <tbody className="divide-y divide-line">
                   {grades.map(row => (
@@ -242,8 +351,55 @@ export default async function RiskPage({ searchParams }: {
                       <td className="px-3 py-2 text-right tabular-nums text-body">{row.borrowers}</td>
                       <td className="px-3 py-2 text-right tabular-nums text-body">{formatMoney(row.principal)}</td>
                       <td className="px-3 py-2 text-right tabular-nums text-body">{t('UI_PCT_VALUE', { pct: String(row.pd) })}</td>
+                      <td className="px-3 py-2 text-right tabular-nums text-body">{pct2(row.period)}</td>
                     </tr>
                   ))}
+                </tbody>
+              </table>
+            </div>
+            <p className="mt-2 text-sm text-muted">{t('UI_RISK_MC_FROZEN_NOTE')}</p>
+
+            <h3 className="mb-1 mt-8 text-base font-semibold text-ink">{t('UI_RISK_MC_BY_BORROWER')}</h3>
+            <p className="mb-4 text-sm text-muted">
+              {t('UI_RISK_MC_BY_BORROWER_NOTE', { tail: String(Math.round((100 - confidence) * 10) / 10), es: formatMoney(mc.shortfall) })}
+            </p>
+            <div className="max-h-96 overflow-auto rounded-xl border border-line">
+              <table className="w-full text-left text-sm">
+                <thead className="sticky top-0 bg-surface"><tr className="text-muted">
+                  <th className="px-3 py-2 font-medium">{t('UI_PARTNER')}</th>
+                  <th className="px-3 py-2 font-medium">{t('UI_RISK_MC_GRADE')}</th>
+                  <th className="px-3 py-2 text-right font-medium">{t('UI_PRINCIPAL')}</th>
+                  <th className="px-3 py-2 text-right font-medium">{t('UI_RISK_MC_PERIOD', { months: String(mcMonths) })}</th>
+                  <th className="px-3 py-2 text-right font-medium">{t('UI_RISK_MC_EL_BORROWER')}</th>
+                  <th className="px-3 py-2 text-right font-medium">{t('UI_RISK_MC_TAIL_DEFAULTS')}</th>
+                  <th className="px-3 py-2 text-right font-medium">{t('UI_RISK_MC_CONTRIBUTION')}</th>
+                  <th className="px-3 py-2 text-right font-medium">{t('UI_SHARE')}</th>
+                </tr></thead>
+                <tbody className="divide-y divide-line">
+                  {byBorrower.map(row => (
+                    <tr key={row.partnerId}>
+                      <td className="px-3 py-2 text-ink">{row.name}</td>
+                      <td className="px-3 py-2 text-body">{row.grade}</td>
+                      <td className="px-3 py-2 text-right tabular-nums text-body">{formatMoney(row.principal)}</td>
+                      <td className="px-3 py-2 text-right tabular-nums text-body">{pct2(row.period)}</td>
+                      <td className="px-3 py-2 text-right tabular-nums text-body">
+                        {formatMoney(row.expected)}
+                        <span className="block text-xs text-muted">
+                          {t('UI_RISK_MC_EL_WORKING', { principal: formatMoney(row.principal), chance: pct2(row.period), keep: pct2(keepPct) })}
+                        </span>
+                      </td>
+                      <td className="px-3 py-2 text-right tabular-nums text-body">{pct2(row.failPct)}</td>
+                      <td className="px-3 py-2 text-right font-medium tabular-nums text-ink">{formatMoney(row.shortfall)}</td>
+                      <td className="px-3 py-2 text-right tabular-nums text-body">{pct2(share(row.shortfall, mc.shortfall))}</td>
+                    </tr>
+                  ))}
+                  <tr className="font-medium text-ink">
+                    <td className="px-3 py-2" colSpan={4}>{t('UI_TOTAL')}</td>
+                    <td className="px-3 py-2 text-right tabular-nums">{formatMoney(byBorrower.reduce((sum, row) => sum + row.expected, ZERO))}</td>
+                    <td className="px-3 py-2" />
+                    <td className="px-3 py-2 text-right tabular-nums">{formatMoney(byBorrower.reduce((sum, row) => sum + row.shortfall, ZERO))}</td>
+                    <td className="px-3 py-2" />
+                  </tr>
                 </tbody>
               </table>
             </div>
@@ -255,6 +411,54 @@ export default async function RiskPage({ searchParams }: {
         <h2 className="mb-1 text-lg font-semibold text-ink">{t('UI_RISK_AGING')}</h2>
         <p className="mb-5 text-sm text-muted">{t('UI_RISK_AGING_NOTE')}</p>
         <AgingChart buckets={aging(loans)} total={total} />
+      </section>
+
+      <section className={SECTION}>
+        <h2 className="mb-1 text-lg font-semibold text-ink">{t('UI_RISK_COLLECTION')}</h2>
+        <p className="mb-5 text-sm text-muted">{t('UI_RISK_COLLECTION_NOTE', { from: formatMonth(`${varFrom}-01`), grace: String(graceDays) })}</p>
+        {collection.normal.length === 0 && collection.extended.length === 0 ? <p className="text-muted">{t('UI_NO_RECORDS_YET')}</p> : (
+          <>
+            <div className="mb-5 grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
+              <StatCard label={t('UI_RISK_COLLECTION_ON_TIME')} value={pct2(share(collection.onTime, collection.due))}
+                hint={t('UI_RISK_COLLECTION_HINT', { paid: formatMoney(collection.onTime), due: formatMoney(collection.due) })} />
+              <StatCard label={t('UI_RISK_COL_COLLECTED_PCT')} value={pct2(share(collection.collected, collection.due))}
+                hint={t('UI_RISK_COLLECTION_HINT', { paid: formatMoney(collection.collected), due: formatMoney(collection.due) })} />
+            </div>
+            {[{ rows: collection.normal, note: '' }, { rows: collection.extended, note: t('UI_RISK_COLLECTION_EXTENDED') }]
+              .filter(part => part.rows.length > 0)
+              .map(part => (
+                <div key={part.note || 'normal'} className="mb-4">
+                  {part.note && <p className="mb-2 text-sm font-medium text-ink">{part.note}</p>}
+                  <div className="overflow-x-auto rounded-xl border border-line">
+                    <table className="w-full text-left text-sm">
+                      <thead><tr className="text-muted">
+                        <th className="px-3 py-2 font-medium">{t('UI_MONTH')}</th>
+                        <th className="px-3 py-2 text-right font-medium">{t('UI_RISK_COL_INSTALLMENTS')}</th>
+                        <th className="px-3 py-2 text-right font-medium">{t('UI_RISK_COL_DUE')}</th>
+                        <th className="px-3 py-2 text-right font-medium">{t('UI_RISK_COL_ON_TIME')}</th>
+                        <th className="px-3 py-2 text-right font-medium">{t('UI_RISK_COL_ON_TIME_PCT')}</th>
+                        <th className="px-3 py-2 text-right font-medium">{t('UI_RISK_COL_COLLECTED')}</th>
+                        <th className="px-3 py-2 text-right font-medium">{t('UI_RISK_COL_COLLECTED_PCT')}</th>
+                      </tr></thead>
+                      <tbody className="divide-y divide-line">
+                        {part.rows.map(row => (
+                          <tr key={row.month}>
+                            <td className="px-3 py-2 text-ink">{formatMonth(row.month)}</td>
+                            <td className="px-3 py-2 text-right tabular-nums text-body">{row.installments}</td>
+                            <td className="px-3 py-2 text-right tabular-nums text-body">{formatMoney(row.due)}</td>
+                            <td className="px-3 py-2 text-right tabular-nums text-body">{formatMoney(row.onTime)}</td>
+                            <td className="px-3 py-2 text-right font-medium tabular-nums text-ink">{pct2(share(row.onTime, row.due))}</td>
+                            <td className="px-3 py-2 text-right tabular-nums text-body">{formatMoney(row.collected)}</td>
+                            <td className="px-3 py-2 text-right tabular-nums text-body">{pct2(share(row.collected, row.due))}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              ))}
+          </>
+        )}
       </section>
 
       <section className={SECTION}>

@@ -1,12 +1,18 @@
 import Link from 'next/link'
 import { notFound, redirect } from 'next/navigation'
+import ConfirmAction from '../../../../components/actions/ConfirmAction'
 import CbfContractLoans from '../../../../components/business/CbfContractLoans'
+import CbfRenewButton from '../../../../components/business/CbfRenewButton'
 import { displayValue } from '../../../../components/business/display'
 import PageHeader from '../../../../components/PageHeader'
-import { getBizOptions, getCbfContract } from '../../../../lib/api/business'
+import { undoCbfRenew } from '../../../business/actions'
+import { getBizOptions, getBizSettings, getCbfContract } from '../../../../lib/api/business'
 import { getCurrentUser } from '../../../../lib/api/session'
 import { can } from '../../../../lib/permissions'
 import { t } from '../../../../lib/captions/t'
+
+const SECONDARY_BUTTON = 'rounded-xl border border-[var(--border)] bg-surface px-6 py-3 text-base font-medium text-ink hover:bg-elevated'
+const BANNER = 'rounded-xl border border-line bg-elevated px-4 py-3 text-base text-body'
 
 // One CBF contract with everything that backs it: maturity, payout due, and each loan's grade and last due date
 export default async function CbfContractPage({ params }: { params: Promise<{ id: string }> }) {
@@ -14,9 +20,11 @@ export default async function CbfContractPage({ params }: { params: Promise<{ id
   const permissions = (await getCurrentUser())?.permissions ?? []
   if (!can(permissions, 'business.view')) redirect('/dashboard')
 
-  const [found, options] = await Promise.all([getCbfContract(id), getBizOptions(['cbfLoan'])])
+  const [found, options, settings] = await Promise.all([getCbfContract(id), getBizOptions(['cbfLoan']), getBizSettings()])
   if (!found) notFound()
-  const { contract, loans } = found
+  const { contract, loans, renewedInto, renewedFrom } = found
+  const canManage = can(permissions, 'business.manage')
+  const money = (value: string) => displayValue('money', value || '0')
 
   const amount = Number(contract.Amount) || 0
   const backedPct = amount > 0 ? Math.min(100, (Number(contract.Backed) || 0) / amount * 100) : 0
@@ -38,6 +46,58 @@ export default async function CbfContractPage({ params }: { params: Promise<{ id
         title={[contract.ContractNo, contract.InvestorName].filter(Boolean).join(' · ')}
         description={t('UI_CBF_CONTRACTS_DESCRIPTION')}
       />
+
+      {(renewedFrom || renewedInto || (canManage && contract.Status === 'MATURED')) && (
+        <div className="mb-6 flex flex-col gap-3">
+          {renewedFrom && (
+            <div className={`${BANNER} flex flex-wrap items-center justify-between gap-3`}>
+              <p>
+                {t('UI_CBF_RENEWED_FROM', {
+                  contractNo: renewedFrom.oldNo, date: displayValue('date', renewedFrom.date), reinvested: money(renewedFrom.reinvested),
+                  mode: t(renewedFrom.mode === 'ALL' ? 'UI_CBF_RENEW_MODE_ALL' : 'UI_CBF_RENEW_MODE_PRINCIPAL'),
+                })}
+                {' '}<Link href={`/investors/contract/${renewedFrom.oldId}`} className="font-medium text-accent-strong hover:underline">{renewedFrom.oldNo}</Link>
+              </p>
+              {canManage && renewedFrom.canUndo && (
+                <ConfirmAction
+                  label={t('UI_CBF_RENEW_UNDO')}
+                  title={t('UI_CBF_RENEW_UNDO')}
+                  message={t('UI_CBF_RENEW_UNDO_CONFIRM', { contractNo: renewedFrom.oldNo })}
+                  action={undoCbfRenew.bind(null, id, renewedFrom.oldId)}
+                  reasonLabel={t('UI_REASON')}
+                  triggerClass={SECONDARY_BUTTON}
+                />
+              )}
+            </div>
+          )}
+          {renewedInto && (
+            <p className={BANNER}>
+              {t('UI_CBF_RENEWED_INTO', {
+                contractNo: renewedInto.newNo, date: displayValue('date', renewedInto.date),
+                reinvested: money(renewedInto.reinvested), cash: money(renewedInto.paidInCash),
+              })}
+              {' '}<Link href={`/investors/contract/${renewedInto.newId}`} className="font-medium text-accent-strong hover:underline">{renewedInto.newNo}</Link>
+            </p>
+          )}
+          {canManage && contract.Status === 'MATURED' && (
+            <div>
+              <CbfRenewButton
+                contractId={id}
+                contractNo={contract.ContractNo}
+                amount={contract.Amount}
+                lossShare={contract.LossShare}
+                interestAtMaturity={contract.InterestAtMaturity}
+                interestCredited={contract.InterestCredited}
+                dueAtMaturity={contract.DueAtMaturity}
+                maturityDate={contract.MaturityDate}
+                settingRate={settings.CBF_RATE_PCT ?? ''}
+                settingLockIn={settings.CBF_LOCKIN_MONTHS ?? ''}
+                className={SECONDARY_BUTTON}
+              />
+            </div>
+          )}
+        </div>
+      )}
 
       <section className="mb-10 flex flex-col gap-6 rounded-2xl border border-line bg-surface p-6">
         <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -64,7 +124,7 @@ export default async function CbfContractPage({ params }: { params: Promise<{ id
         maturityDate={contract.MaturityDate}
         loans={loans}
         options={options}
-        canEdit={can(permissions, 'business.manage')}
+        canEdit={canManage}
       />
     </>
   )
