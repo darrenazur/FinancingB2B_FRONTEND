@@ -58,7 +58,7 @@ function ScoreContent({ details, canRate }: { details: ScoreDetails; canRate: bo
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-wrap items-center gap-4">
-        <GradeBadge grade={String(score.Grade)} score={Number(score.FinalScore)} />
+        <GradeBadge grade={String(score.Grade)} score={Number(score.CreditScore)} />
         <p className="text-base text-body">
           {t('UI_SUGGESTED_MAX')}{': '}<span className="font-semibold text-ink">{formatMoney(String(score.SuggestedMax ?? '0'))}</span>
         </p>

@@ -1,6 +1,7 @@
 'use server'
 
 import { revalidatePath } from 'next/cache'
+import { redirect } from 'next/navigation'
 import { send } from '../../lib/api/client'
 import { readableError } from '../../lib/api/messages'
 import { findBizResource } from '../../lib/business/resources'
@@ -35,6 +36,22 @@ export async function saveBizRecord(key: string, id: string | null, _previous: S
   }
 
   return write(`/biz-save/${resource.key}`, payload)
+}
+
+// Renew a matured CBF contract; the API checks everything again
+export async function renewCbf(id: string, _previous: SaveState, formData: FormData): Promise<SaveState> {
+  const value = (name: string) => String(formData.get(name) ?? '').trim()
+  return write('/biz-save/cbf-renew', {
+    BizCbfID: id, RenewDate: value('RenewDate'), RenewMode: value('RenewMode'), MonthlyRate: value('MonthlyRate'),
+    LockInMonths: value('LockInMonths'), MoveLoans: value('MoveLoans'), Remarks: value('Remarks'),
+  })
+}
+
+// Undo the newest renewal: id = the NEW contract, which is gone after this, so go back to the old one
+export async function undoCbfRenew(id: string, oldId: string, _previous: SaveState, formData: FormData): Promise<SaveState> {
+  const result = await write('/biz-delete/cbf-renew', { BizCbfID: id, DeleteReason: String(formData.get('reason') ?? '').trim() })
+  if (result.ok) redirect(`/investors/contract/${oldId}`)
+  return result
 }
 
 export async function deleteBizRecord(key: string, id: string, _previous: SaveState, formData: FormData): Promise<SaveState> {

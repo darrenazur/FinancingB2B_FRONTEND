@@ -88,9 +88,9 @@ export default function PartnersTable({ partners, lookups, users, loanStats, sco
       label: 'UI_GRADE',
       filter: 'select',
       text: partner => scores[partner.id]?.grade ?? '',
-      render: partner => scores[partner.id] ? <GradeBadge grade={scores[partner.id].grade} score={scores[partner.id].finalScore} /> : null,
+      render: partner => scores[partner.id] ? <GradeBadge grade={scores[partner.id].grade} score={scores[partner.id].creditScore} /> : null,
       compare: (a, b) => (GRADE_ORDER[scores[a.id]?.grade] ?? 9) - (GRADE_ORDER[scores[b.id]?.grade] ?? 9)
-        || (scores[b.id]?.finalScore ?? 0) - (scores[a.id]?.finalScore ?? 0),
+        || (scores[b.id]?.creditScore ?? 0) - (scores[a.id]?.creditScore ?? 0),
     }
     if (!canAssign) return [...BASE_COLUMNS, grade, ...RECORD_COLUMNS]
     const assignedTo = (partner: Partner) =>

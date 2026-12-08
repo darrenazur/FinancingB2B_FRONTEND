@@ -1,64 +1,32 @@
 import type { ScoreRow } from '../../lib/api/financing'
 import { formatMoney } from '../../lib/format'
+import { n, num, scoreFactors, scoreReasons, toScale, trendLabel } from '../../lib/credit/score'
+import ScoreGauge from '../credit/ScoreGauge'
 import { t } from '../../lib/captions/t'
 
-// Numbers from PARTNERSCORE_VW, shown without trailing zeros (40.00 -> 40, 13.33 stays)
-const n = (value: number | string | null | undefined) => String(Number(Number(value ?? 0).toFixed(2)))
-
-interface Factor {
-  label: string
-  working: string
-  points: number
-  max: number
-}
-
-// The working behind a credit score: one row per factor with its formula, points and a bar, then how the
-// performance, KPI score, final score, grade and suggested max follow. Every number comes from the view,
-// including the settings it used (Business > Settings, SCORE_...), so anyone can check each step.
+// The working behind a credit score: what costs the most points, one row per factor with its formula, points and
+// a bar, then how the adjustments, KPI, final score, the 300-1000 credit score, grade and suggested max follow.
+// Every number comes from PARTNERSCORE_VW, including the settings it used (Business > Settings, SCORE_...).
 export default function ScoreBreakdown({ score }: { score: ScoreRow }) {
-  const isNew = Number(score.IsNew) === 1
-  const kpiRated = Number(score.KpiRated)
-  const grace = n(score.GraceDays)
-  const overdueDays = Number(score.OverdueDays)
-
-  const factors: Factor[] = [
-    {
-      label: t('UI_FACTOR_ON_TIME'),
-      working: t('UI_SCORE_W_ONTIME', { onTime: n(score.OnTimeInstallments), due: n(score.DueInstallments), grace, w: n(score.WOnTime) }),
-      points: Number(score.PtsOnTime), max: Number(score.WOnTime),
-    },
-    {
-      label: t('UI_FACTOR_LATENESS'),
-      working: t('UI_SCORE_W_LATENESS', { avg: n(score.AvgDaysLate), grace, w: n(score.WLateness), zero: n(score.LateDaysZero) }),
-      points: Number(score.PtsLateness), max: Number(score.WLateness),
-    },
-    {
-      label: t('UI_FACTOR_PAID_LOANS'),
-      working: t('UI_SCORE_W_PAID', {
-        paid: n(score.PaidLoans), full: n(score.PaidLoansFull), used: Math.min(Number(score.PaidLoans), Number(score.PaidLoansFull)), w: n(score.WPaidLoans),
-      }),
-      points: Number(score.PtsPaidLoans), max: Number(score.WPaidLoans),
-    },
-    {
-      label: t('UI_FACTOR_PENALTIES'),
-      working: t('UI_SCORE_W_PENALTY', { count: n(score.Penalties), w: n(score.WPenalty), each: n(score.PenaltyEach) }),
-      points: Number(score.PtsPenalty), max: Number(score.WPenalty),
-    },
-    {
-      label: t('UI_FACTOR_OVERDUE'),
-      working: overdueDays > 0
-        ? t('UI_SCORE_W_OVERDUE', { days: overdueDays, w: n(score.WOverdue), zero: n(score.OverdueDaysZero) })
-        : t('UI_SCORE_W_OVERDUE_NONE'),
-      points: Number(score.PtsOverdue), max: Number(score.WOverdue),
-    },
-  ]
+  const isNew = num(score.IsNew) === 1
+  const kpiRated = num(score.KpiRated)
+  const due = num(score.DueInstallments)
+  const kw = num(score.KpiWeightPct)
+  const factors = scoreFactors(score)
+  const reasons = scoreReasons(score)
 
   const results: { label: string; working: string; value: string }[] = [
     {
       label: t('UI_PERFORMANCE'),
       working: isNew
-        ? t('UI_SCORE_NEW_LINE', { value: n(score.NewPerformance) })
-        : factors.map(factor => n(factor.points)).join(' + '),
+        ? t('UI_SCORE2_NEW_LINE', { prior: n(score.PriorScore) })
+        : [
+            t('UI_SCORE2_RAW_LINE', { total: n(score.RawPerformance) }),
+            num(score.RawPerformance) < num(score.PriorScore)
+              ? t('UI_SCORE2_SHRINK_SKIP_LINE', { raw: n(score.RawPerformance), prior: n(score.PriorScore) })
+              : t('UI_SCORE2_SHRINK_LINE', { n: n(due), raw: n(score.RawPerformance), k: n(score.ShrinkK), prior: n(score.PriorScore), shrunk: n(score.ShrunkPerformance) }),
+            t('UI_SCORE2_DEDUCT_LINE', { ext: n(score.ExtPenalty), link: n(score.LinkPenalty), perf: n(score.PerformanceScore) }),
+          ].join(' · '),
       value: n(score.PerformanceScore),
     },
     {
@@ -71,17 +39,28 @@ export default function ScoreBreakdown({ score }: { score: ScoreRow }) {
     {
       label: t('UI_FINAL_SCORE'),
       working: kpiRated > 0
-        ? t('UI_SCORE_W_FINAL', { perf: n(score.PerformanceScore), pw: n(100 - Number(score.KpiWeightPct)), kpi: n(score.KpiScore), kw: n(score.KpiWeightPct) })
-        : t('UI_SCORE_W_FINAL_PERF_ONLY'),
+        ? [
+            t('UI_SCORE2_KPI_WEIGHT_LINE', { n: n(due), max: n(score.KpiMaxPct), min: n(score.KpiMinPct), used: n(Math.min(due, num(score.KpiFullN))), full: n(score.KpiFullN), kw: n(kw) }),
+            t('UI_SCORE2_FINAL_LINE', { perf: n(score.PerformanceScore), pw: n(100 - kw), kpi: n(score.KpiScore), kw: n(kw), final: n(score.FinalScore) }),
+          ].join(' · ')
+        : t('UI_SCORE2_FINAL_PERF_ONLY', { final: n(score.FinalScore) }),
       value: n(score.FinalScore),
     },
     {
+      label: t('UI_CREDIT_SCORE'),
+      working: t('UI_SCORE_SCALE_LINE', {
+        min: n(score.ScaleMin), max: n(score.ScaleMax), final: n(score.FinalScore),
+        step: n((num(score.ScaleMax) - num(score.ScaleMin)) / 100), score: String(score.CreditScore),
+      }),
+      value: String(score.CreditScore),
+    },
+    {
       label: t('UI_GRADE'),
-      working: Number(score.HasWriteOff) === 1
+      working: num(score.HasWriteOff) === 1
         ? t('UI_SCORE_WRITEOFF_LINE')
         : isNew
           ? t('UI_SCORE_GRADE_NEW_LINE')
-          : t('UI_SCORE_W_GRADE', { a: n(score.GradeA), b: n(score.GradeB), c: n(score.GradeC), d: n(score.GradeD) }),
+          : t('UI_SCORE_W_GRADE', { a: toScale(score, score.GradeA), b: toScale(score, score.GradeB), c: toScale(score, score.GradeC), d: toScale(score, score.GradeD) }),
       value: String(score.Grade) === 'NEW' ? t('UI_GRADE_NEW') : String(score.Grade),
     },
     {
@@ -99,6 +78,19 @@ export default function ScoreBreakdown({ score }: { score: ScoreRow }) {
 
   return (
     <div className="flex flex-col gap-3">
+      <ScoreGauge score={score} />
+      {!isNew && (
+        <div className="rounded-xl border border-line bg-elevated/40 px-4 py-3 text-base text-body">
+          <p className="font-semibold text-ink">{t('UI_SCORE_COSTS')}</p>
+          <ul className="mt-1 flex list-disc flex-col gap-0.5 pl-5">
+            {(reasons.length > 0 ? reasons : [t('UI_REASON_NONE')]).map(line => <li key={line}>{line}</li>)}
+          </ul>
+          <p className="mt-2 text-sm text-muted">
+            {t('UI_SCORE_TREND')}{': '}{trendLabel(score.Trend)}
+            {score.Trend ? ` · ${t('UI_SCORE2_TREND_LINE', { recent: n(score.RecentOnTimePct), months: n(score.TrendMonths), older: n(score.OlderOnTimePct) })}` : ''}
+          </p>
+        </div>
+      )}
       <div className="overflow-x-auto rounded-xl border border-line">
         <table className="w-full min-w-[640px] text-left text-base">
           <thead className="bg-elevated text-sm uppercase tracking-wide text-muted">
@@ -131,6 +123,7 @@ export default function ScoreBreakdown({ score }: { score: ScoreRow }) {
           </tbody>
         </table>
       </div>
+      <p className="text-sm text-body">{t('UI_SCORE2_RECENCY', { half: n(score.HalfLife) })}</p>
       <p className="text-sm text-muted">{t('UI_SCORE_SETTINGS_NOTE')}</p>
     </div>
   )

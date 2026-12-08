@@ -2,7 +2,6 @@
 
 import Link from 'next/link'
 import { useEffect, useRef, useState } from 'react'
-import { loadNotifications } from '../app/notifications/actions'
 import type { Notice } from '../lib/api/business'
 import { t } from '../lib/captions/t'
 import { formatDate, formatMoney, manilaToday } from '../lib/format'
@@ -110,11 +109,15 @@ export function useNotices(enabled: boolean): NoticeState {
   useEffect(() => {
     if (!enabled) return
     let live = true
-    const load = () => loadNotifications().then(list => {
-      if (!live) return
-      setNotices(list)
-      setHidden(readHidden())
-    })
+    // A plain GET: a server action here re-rendered the page and broke 404 pages
+    const load = () => fetch('/api/notifications', { cache: 'no-store' })
+      .then(response => (response.ok ? response.json() as Promise<Notice[]> : []))
+      .catch(() => [] as Notice[])
+      .then(list => {
+        if (!live) return
+        setNotices(list)
+        setHidden(readHidden())
+      })
     load()
     const timer = setInterval(load, NOTICE_REFRESH_MS)
     return () => {

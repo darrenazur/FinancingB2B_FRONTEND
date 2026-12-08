@@ -113,9 +113,19 @@ export function monthlyVar(statements: Row[], fromMonth: string, thisMonth: stri
 // sqrt(rho)*Z + sqrt(1-rho)*e < inverseNormal(PD) (one-factor model: in a bad run many borrowers fail together).
 // Loss = principal x (100 - recovery)%. A fixed seed keeps the result the same on every refresh.
 export interface McBorrower { principal: bigint; pdPct: number }
-export interface McResult { expectedLoss: bigint; varAmount: bigint; shortfall: bigint; simulations: number }
+// tail: per borrower, in the order given: their average loss in the worst runs (all add up to shortfall)
+// and how often they defaulted there (%)
+export interface McResult {
+  expectedLoss: bigint; varAmount: bigint; shortfall: bigint; simulations: number
+  tail: { shortfall: bigint; failPct: number }[]
+}
 const CENT = BigInt(1000)   // lib/format money is scaled by 100,000; this turns it into centavos
 const clamp = (value: number, low: number, high: number) => Math.min(Math.max(value, low), high)
+
+// Chance (%) of defaulting at least once in `months` months, from the chance a month
+export function periodPd(pdPct: number, months: number) {
+  return (1 - (1 - clamp(pdPct, 0, 100) / 100) ** Math.max(Math.trunc(months) || 1, 1)) * 100
+}
 
 function seeded(seed: number) {   // mulberry32
   let a = seed >>> 0
@@ -150,23 +160,105 @@ export function monteCarloVar(borrowers: McBorrower[], options: {
   const months = Math.max(Math.trunc(options.horizonMonths) || 1, 1)
   const runs = clamp(Math.trunc(options.simulations) || 10000, 1000, 100000)
   const items = borrowers.map(borrower => {
-    const pd = 1 - (1 - clamp(borrower.pdPct, 0, 100) / 100) ** months
+    const pd = periodPd(borrower.pdPct, months) / 100
     return { cents: Number(borrower.principal / CENT), limit: pd <= 0 ? -Infinity : pd >= 1 ? Infinity : inverseNormal(pd) }
   })
-  const next = seeded(20261203)
   const shared = Math.sqrt(rho)
   const own = Math.sqrt(1 - rho)
-  const losses = new Float64Array(runs)   // centavos
-  for (let run = 0; run < runs; run++) {
-    const economy = gaussian(next)
-    let lost = 0
-    for (const item of items) if (shared * economy + own * gaussian(next) < item.limit) lost += item.cents
-    losses[run] = Math.round(lost * keep)
+  // The same seed gives the same runs, so a second pass can look inside the worst ones
+  const simulate = (onDefault?: (run: number, index: number) => void) => {
+    const next = seeded(20261203)
+    const losses = new Float64Array(runs)   // centavos
+    for (let run = 0; run < runs; run++) {
+      const economy = gaussian(next)
+      let lost = 0
+      for (let index = 0; index < items.length; index++) {
+        if (shared * economy + own * gaussian(next) < items[index].limit) {
+          lost += items[index].cents
+          onDefault?.(run, index)
+        }
+      }
+      losses[run] = Math.round(lost * keep)
+    }
+    return losses
   }
-  losses.sort()
+  const losses = simulate()
+  const sorted = losses.slice().sort()
   const at = Math.max(Math.ceil((clamp(options.confidencePct, 50, 99.9) / 100) * runs) - 1, 0)
-  const worst = losses.subarray(at)
+  const worst = sorted.subarray(at)
   const average = (values: Float64Array) => values.reduce((sum, value) => sum + value, 0) / (values.length || 1)
   const money = (cents: number) => BigInt(Math.round(cents)) * CENT
-  return { expectedLoss: money(average(losses)), varAmount: money(losses[at] ?? 0), shortfall: money(average(worst)), simulations: runs }
+  // Worst runs: every run above the VaR, and runs exactly at it share the places left, so they are exactly worst.length runs
+  const cut = sorted[at] ?? 0
+  let above = 0
+  let ties = 0
+  for (const value of losses) { if (value > cut) above++; else if (value === cut) ties++ }
+  const tieWeight = ties ? (worst.length - above) / ties : 0
+  const tailLoss = new Float64Array(items.length)
+  const tailDefaults = new Float64Array(items.length)
+  simulate((run, index) => {
+    const weight = losses[run] > cut ? 1 : losses[run] === cut ? tieWeight : 0
+    if (weight) {
+      tailLoss[index] += weight * items[index].cents * keep
+      tailDefaults[index] += weight
+    }
+  })
+  const tail = items.map((_, index) => ({
+    shortfall: money(tailLoss[index] / (worst.length || 1)),
+    failPct: Math.round((tailDefaults[index] / (worst.length || 1)) * 10000) / 100,
+  }))
+  return { expectedLoss: money(average(losses)), varAmount: money(cut), shortfall: money(average(worst)), simulations: runs, tail }
+}
+
+// ===== Phase 2: location, linked borrowers, collection rate =====
+
+// Principal still out per province and city (BIZRISKLOAN_VW), the most first; '' = not set on the partner
+export function locations(rows: Row[]) {
+  const byPlace = new Map<string, { province: string; city: string; borrowers: Set<string>; principal: bigint }>()
+  for (const row of rows) {
+    const province = row.ProvinceName ?? ''
+    const city = row.CityName ?? ''
+    const key = `${province}|${city}`
+    const item = byPlace.get(key) ?? { province, city, borrowers: new Set<string>(), principal: ZERO }
+    item.borrowers.add(row.PartnerProfileID ?? '')
+    item.principal += sumMoney([row.OutstandingPrincipal || '0'])
+    byPlace.set(key, item)
+  }
+  return [...byPlace.values()]
+    .map(item => ({ province: item.province, city: item.city, borrowers: item.borrowers.size, principal: item.principal }))
+    .sort((a, b) => (b.principal > a.principal ? 1 : b.principal < a.principal ? -1 : 0))
+}
+
+// Borrowers grouped by who recommended them, matched as typed (spaces and capitals ignored); '' = no one recorded.
+// Also the co-makers on these loans who are borrowers with principal out themselves.
+export function linked(rows: Row[]) {
+  const byName = new Map<string, { name: string; borrowers: Set<string>; principal: bigint }>()
+  for (const row of rows) {
+    const name = (row.RecommendedBy ?? '').trim().replace(/\s+/g, ' ')
+    const key = name.toLowerCase()
+    const item = byName.get(key) ?? { name, borrowers: new Set<string>(), principal: ZERO }
+    item.borrowers.add(row.PartnerProfileID ?? '')
+    item.principal += sumMoney([row.OutstandingPrincipal || '0'])
+    byName.set(key, item)
+  }
+  const groups = [...byName.values()]
+    .map(item => ({ name: item.name, borrowers: item.borrowers.size, principal: item.principal }))
+    .sort((a, b) => (a.name === '' ? 1 : b.name === '' ? -1 : b.principal > a.principal ? 1 : b.principal < a.principal ? -1 : 0))
+  const withCoMakers = rows.filter(row => (Number(row.CoMakersWhoOwe) || 0) > 0)
+  return { groups, coMakers: withCoMakers.reduce((sum, row) => sum + Number(row.CoMakersWhoOwe), 0), coMakerLoans: withCoMakers.length }
+}
+
+// Collection rate per due month from the start month (BIZCOLLECTIONRATE_VW), oldest first; extended loans apart
+export interface CollectionMonth { month: string; installments: number; due: bigint; onTime: bigint; collected: bigint }
+export function collectionRate(rows: Row[], fromMonth: string) {
+  const pick = (extended: boolean) => rows
+    .filter(row => (row.MonthStart ?? '').slice(0, 7) >= fromMonth && (row.Extended === '1') === extended)
+    .map(row => ({
+      month: row.MonthStart ?? '', installments: Number(row.Installments) || 0,
+      due: sumMoney([row.DueAmt || '0']), onTime: sumMoney([row.OnTimeAmt || '0']), collected: sumMoney([row.CollectedAmt || '0']),
+    }))
+    .sort((a, b) => a.month.localeCompare(b.month))
+  const normal = pick(false)
+  const sum = (key: 'due' | 'onTime' | 'collected') => normal.reduce((total, month) => total + month[key], ZERO)
+  return { normal, extended: pick(true), due: sum('due'), onTime: sum('onTime'), collected: sum('collected') }
 }

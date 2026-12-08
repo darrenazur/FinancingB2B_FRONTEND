@@ -4,7 +4,7 @@ import { useMemo, useState } from 'react'
 import type { ScoreRow } from '../../lib/api/financing'
 import { formatMoney } from '../../lib/format'
 import { INPUT } from '../forms/FormDialog'
-import GradeBadge from '../partners/GradeBadge'
+import { bandLabel } from '../../lib/credit/score'
 import ScoreBreakdown from '../partners/ScoreBreakdown'
 import ScoreDialog from '../partners/ScoreDialog'
 import { t } from '../../lib/captions/t'
@@ -106,11 +106,15 @@ export default function CreditScoreBoard({ partners, canRate, focusId }: { partn
         {shown.map(partner => {
           const g = String(partner.score.Grade)
           const final = Number(partner.score.FinalScore)
+          const credit = Number(partner.score.CreditScore)
           const expanded = open.has(partner.id)
           return (
             <article key={partner.id} id={`p${partner.id}`} className="rounded-2xl border border-line bg-surface p-6">
               <div className="flex flex-wrap items-start gap-4">
-                <GradeBadge grade={g} score={final} />
+                <div className="min-w-24 text-center">
+                  <p className="text-3xl font-bold leading-none text-ink tabular-nums">{g === 'NEW' ? '—' : credit}</p>
+                  <p className="mt-1 text-sm font-medium text-muted">{g === 'NEW' ? bandLabel(g) : `${g} · ${bandLabel(g)}`}</p>
+                </div>
                 <div className="min-w-0 flex-1">
                   <p className="text-lg font-semibold text-ink">{partner.name}</p>
                   <p className="text-sm text-muted">{t('UI_NO')}{' '}{partner.partnerNo}</p>

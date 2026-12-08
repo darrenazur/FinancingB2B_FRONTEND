@@ -9,7 +9,9 @@ import FormDialog, { digitsOnly, Field, INPUT, useFields } from '../forms/FormDi
 import { t } from '../../lib/captions/t'
 
 // The ID number hash includes the type, so one spelling per ID keeps duplicate checks working.
-const ID_TYPES = ['PASSPORT', 'DRIVERS', 'SSS', 'UMID', 'PHILSYS', 'TIN']
+const ID_TYPES = ['PASSPORT', 'DRIVERS', 'SSS', 'UMID', 'PHILSYS', 'TIN', 'OSCA']
+// The code is what gets saved (max 20 characters); the label is only what the dropdown shows
+const ID_TYPE_LABELS: Record<string, string> = { OSCA: 'Office for Senior Citizens Affairs (OSCA)' }
 const CHECKBOX = 'flex items-start gap-3 text-base text-body'
 const SECTION = 'text-sm font-semibold uppercase tracking-wide text-muted'
 const GRID = 'grid gap-5 md:grid-cols-2'
@@ -186,7 +188,7 @@ export default function PartnerForm({ partner, lookups, onClose }: PartnerFormPr
           <Field label={label('UI_ID_TYPE', 'ID1')}>
             <select {...field('idType1')} name="IDType1" required={isNew && required('ID1')} className={INPUT}>
               <option value="">{t('UI_SELECT_ID_TYPE')}</option>
-              {idTypes(values.idType1).map(type => <option key={type}>{type}</option>)}
+              {idTypes(values.idType1).map(type => <option key={type} value={type}>{ID_TYPE_LABELS[type] ?? type}</option>)}
             </select>
           </Field>
           <Field label={label('UI_ID_NUMBER', 'ID1')} hint={isNew ? undefined : t('UI_SAVED_NUMBERS_STAY_HIDDEN_LEAVE_BLANK_TO_KEEP_THE_CURRENT')}>
@@ -223,7 +225,7 @@ export default function PartnerForm({ partner, lookups, onClose }: PartnerFormPr
           <Field label={label('UI_SECOND_ID_TYPE', 'ID2')}>
             <select {...field('idType2')} name="IDType2" required={isNew && required('ID2')} className={INPUT}>
               <option value="">{t('UI_NONE')}</option>
-              {idTypes(values.idType2).map(type => <option key={type}>{type}</option>)}
+              {idTypes(values.idType2).map(type => <option key={type} value={type}>{ID_TYPE_LABELS[type] ?? type}</option>)}
             </select>
           </Field>
           <Field label={label('UI_SECOND_ID_NUMBER', 'ID2')}>

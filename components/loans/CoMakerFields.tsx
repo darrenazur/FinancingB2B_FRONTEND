@@ -10,7 +10,9 @@ import { ROW_BUTTON_DANGER, ROW_BUTTON_NEUTRAL } from '../actions/rowButton'
 import { t } from '../../lib/captions/t'
 
 // The ID number hash includes the type, so one spelling per ID keeps duplicate checks working. Same list as the partner form.
-const ID_TYPES = ['PASSPORT', 'DRIVERS', 'SSS', 'UMID', 'PHILSYS', 'TIN']
+const ID_TYPES = ['PASSPORT', 'DRIVERS', 'SSS', 'UMID', 'PHILSYS', 'TIN', 'OSCA']
+// The code is what gets saved (max 20 characters); the label is only what the dropdown shows
+export const ID_TYPE_LABELS: Record<string, string> = { OSCA: 'Office for Senior Citizens Affairs (OSCA)' }
 const GRID = 'grid gap-5 md:grid-cols-2'
 const CHECKBOX = 'flex items-start gap-3 text-base text-body md:col-span-2'
 const MINIMUM_AGE = 18
@@ -135,7 +137,7 @@ export function CoMakerInputs({ draft, onChange, required, viewHref, saved }: Co
         <Field label={label('UI_ID_TYPE', 'CB_ID')}>
           <select {...text('idType')} required={isRequired('CB_ID')} className={INPUT}>
             <option value="">{t('UI_SELECT_ID_TYPE')}</option>
-            {idTypes.map(type => <option key={type}>{type}</option>)}
+            {idTypes.map(type => <option key={type} value={type}>{ID_TYPE_LABELS[type] ?? type}</option>)}
           </select>
         </Field>
         <Field

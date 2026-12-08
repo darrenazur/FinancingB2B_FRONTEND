@@ -125,20 +125,37 @@ export interface CbfBackingLoan {
   isOverdue: boolean
 }
 
+// A renewal link (BIZCBFRENEW_VW): the new contract, the old one, and how the payout was split
+export interface CbfRenewal {
+  newId: string; newNo: string; oldId: string; oldNo: string; mode: string; date: string
+  payout: string; reinvested: string; paidInCash: string; canUndo: boolean
+}
+
 export interface CbfContract {
   contract: Record<string, string>
   loans: CbfBackingLoan[]
+  // This contract went into a newer one / came from an older one
+  renewedInto: CbfRenewal | null
+  renewedFrom: CbfRenewal | null
 }
 
 // One contract and the loans backing it now, with each loan's grade and last due date
 export async function getCbfContract(id: string): Promise<CbfContract | null> {
-  const [contracts, loans, options] = await Promise.all([view('cbf'), view('cbf-loan'), view('cbf-loan-option')])
+  const [contracts, loans, options, renewals] = await Promise.all([view('cbf'), view('cbf-loan'), view('cbf-loan-option'), view('cbf-renew')])
   const row = contracts.find(item => cell(item.BizCbfID) === id && !item.Deleted)
   if (!row) return null
   const byLoan = new Map(options.map(option => [cell(option.FinancingInformationID), option]))
+  const renewal = (item: ApiRow | undefined): CbfRenewal | null => item ? {
+    newId: cell(item.BizCbfID), newNo: cell(item.ContractNo), oldId: cell(item.RenewedFromID), oldNo: cell(item.RenewedFromNo),
+    mode: cell(item.RenewMode), date: cell(item.RenewDate), payout: cell(item.Payout), reinvested: cell(item.Reinvested),
+    paidInCash: cell(item.PaidInCash), canUndo: cell(item.CanUndo) === '1',
+  } : null
   return {
     contract: Object.fromEntries(['InvestorName', 'ContractNo', 'StartDate', 'MaturityDate', 'Amount', 'MonthlyRate',
-      'Status', 'Backed', 'Unbacked', 'DueAtMaturity'].map(name => [name, cell(row[name])])),
+      'Status', 'Backed', 'Unbacked', 'DueAtMaturity', 'LossShare', 'InterestAtMaturity', 'InterestCredited', 'LockInMonths']
+      .map(name => [name, cell(row[name])])),
+    renewedInto: renewal(renewals.find(item => cell(item.RenewedFromID) === id)),
+    renewedFrom: renewal(renewals.find(item => cell(item.BizCbfID) === id)),
     loans: loans.filter(item => cell(item.BizCbfID) === id && !item.Deleted).map((item): CbfBackingLoan => {
       const option = byLoan.get(cell(item.FinancingInformationID))
       return {
@@ -244,6 +261,7 @@ export const getStatementBanks = () => report('statement-bank')
 export const getConcentration = () => report('concentration')
 // Risk: each loan with principal still out (borrower, days late), the booked schedule, and the settings
 export const getRiskLoans = () => report('risk-loan')
+export const getCollectionRate = () => report('collection-rate')
 export const getSchedule = () => report('schedule')
 export const getBizSettings = async () => Object.fromEntries((await report('setting')).map(row => [row.SettingCd ?? '', row.SettingValue ?? '']))
 
