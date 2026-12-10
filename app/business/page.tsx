@@ -52,6 +52,12 @@ export default async function BusinessPage() {
             <p className="text-lg font-semibold text-ink">{t('UI_RISK')}</p>
             <p className="mt-2 text-base text-body">{t('UI_RISK_DESCRIPTION')}</p>
           </Link>
+          {can(permissions, 'report.shareholder') && (
+            <Link href="/business/shareholder-report" className="rounded-2xl border border-line bg-surface p-7 transition-colors hover:border-accent">
+              <p className="text-lg font-semibold text-ink">{t('UI_SHR_TITLE')}</p>
+              <p className="mt-2 text-base text-body">{t('UI_SHR_CARD_DESCRIPTION')}</p>
+            </Link>
+          )}
         </div>
       </section>
 
