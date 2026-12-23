@@ -66,6 +66,12 @@ export default async function ProjectionPage({ searchParams }: { searchParams: P
     ['UI_PROJ_TARGET_CASHFLOW', formatMoney(a.targetCashFlow)],
     ['UI_PROJ_BANK_LOANS', String(a.openBankLoans)],
     ['UI_PROJ_INVESTOR_CONTRACTS', String(a.openContracts)],
+    // Only while the base month is still in progress
+    ...(input.baseInProgress ? [
+      ['UI_PROJ_UNPAID_BILLS', formatMoney(a.unpaidBills)],
+      ['UI_PROJ_INTEREST_TO_COLLECT', formatMoney(a.interestToCollect)],
+      ['UI_PROJ_RELEND_THIS_MONTH', formatMoney(a.relendThisMonth)],
+    ] as [string, string][] : []),
   ] : []
   // Actual months come newest first; the newest is this month, still in progress
   const actualMonths = input.months.map(row => (row.MonthStart ?? '').slice(0, 7)).filter(Boolean)

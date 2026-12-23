@@ -1,7 +1,7 @@
 'use client'
 
 import Link from 'next/link'
-import { useMemo, useState } from 'react'
+import { useLayoutEffect, useMemo, useState } from 'react'
 import { closeLoan, processOverdue } from '../../app/loans/actions'
 import type { Loan, LoanLookups, Option } from '../../lib/api/financing'
 import type { ExposureCheck } from '../../lib/business/risk'
@@ -22,6 +22,9 @@ const totalPayment = (loan: Loan) => sumMoney([loan.principal, loan.interest])
 const balance = (loan: Loan) => totalPayment(loan) - sumMoney([loan.paid])
 // Once a payment is in, the terms can't change; remarks and the note change on the loan page.
 const hasPayments = (loan: Loan) => sumMoney([loan.paid]) > BigInt(0)
+// Open loans (overdue included) show first; the choice is kept for this browser tab, like the table's view
+const SHOW_KEY = 'loans-show'
+const isOpen = (loan: Loan) => !loan.closed && !loan.deleted
 
 const BASE_COLUMNS: Column<Loan>[] = [
   {
@@ -128,6 +131,25 @@ interface LoansTableProps {
 
 export default function LoansTable({ loans, verifiedPartners, lookups, users, permissions, exposure }: LoansTableProps) {
   const [form, setForm] = useState<Loan | 'new' | null>(null)
+  const [showAll, setShowAll] = useState(false)
+  /* eslint-disable react-hooks/set-state-in-effect -- browser storage can't be read during the server render */
+  useLayoutEffect(() => {
+    try {
+      setShowAll(sessionStorage.getItem(SHOW_KEY) === 'all')
+    } catch {
+      // Storage blocked: open loans show.
+    }
+  }, [])
+  /* eslint-enable react-hooks/set-state-in-effect */
+  const changeShow = (all: boolean) => {
+    setShowAll(all)
+    try {
+      sessionStorage.setItem(SHOW_KEY, all ? 'all' : 'open')
+    } catch {
+      // Storage blocked: open loans show next time.
+    }
+  }
+  const open = useMemo(() => loans.filter(isOpen), [loans])
   // Open loans per partner, for the partner picker on Add loan
   const openLoans = useMemo(() => {
     const counts: Record<number, number> = {}
@@ -147,7 +169,7 @@ export default function LoansTable({ loans, verifiedPartners, lookups, users, pe
   return (
     <>
       <DataTable
-        rows={loans}
+        rows={showAll ? loans : open}
         columns={columns}
         rowKey={loan => loan.id}
         toolbar={
@@ -170,6 +192,15 @@ export default function LoansTable({ loans, verifiedPartners, lookups, users, pe
                 triggerClass="rounded-xl border border-[var(--border)] bg-surface px-6 py-3 text-base font-medium text-ink hover:bg-elevated"
               />
             )}
+            <select
+              value={showAll ? 'all' : 'open'}
+              onChange={event => changeShow(event.target.value === 'all')}
+              aria-label={t('UI_SHOW')}
+              className="rounded-xl border border-[var(--border)] bg-surface px-4 py-2 text-sm font-medium text-ink"
+            >
+              <option value="open">{t('UI_OPEN_LOANS')} ({open.length})</option>
+              <option value="all">{t('UI_ALL')} ({loans.length})</option>
+            </select>
           </>
         }
         searchLabel={t('UI_SEARCH_LOANS')}

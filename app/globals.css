@@ -21,9 +21,10 @@
   --red:    #b91c1c;
   --amber:  #b45309;
   --purple: #7e22ce;
-  /* Charts: two series, validated together (CVD ΔE 31 light, 30 dark); not for status */
+  /* Charts: three series, validated together (worst CVD ΔE 12.6 light, 12.8 dark); not for status */
   --series-1: #2563eb;
   --series-2: #f47230;
+  --series-3: #00b894;
 
   /* Soft fills behind good and bad states, and the line around a warning */
   --green-soft: #f0fdf4;
@@ -59,6 +60,7 @@
   --purple: #c084fc;
   --series-1: #3b82f6;
   --series-2: #e76624;
+  --series-3: #00a888;
 
   --green-soft: #0f2a1a;
   --red-soft:   #3a1414;
@@ -92,6 +94,7 @@
     --purple: #c084fc;
     --series-1: #3b82f6;
     --series-2: #e76624;
+    --series-3: #00a888;
 
     --green-soft: #0f2a1a;
     --red-soft:   #3a1414;
@@ -121,6 +124,7 @@
   --color-accent-hover: var(--blue-hover);
   --color-series-1: var(--series-1);
   --color-series-2: var(--series-2);
+  --color-series-3: var(--series-3);
 }
 
 html { font-size: 17px; }

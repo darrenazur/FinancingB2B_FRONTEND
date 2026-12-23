@@ -105,6 +105,8 @@ export interface ProjectionInput {
   agentRates: Row[]
   // Investor (CBF) contracts
   contracts: Row[]
+  // True when the newest actual month is this month, still in progress (worked out on the server, Manila time)
+  baseInProgress?: boolean
 }
 
 export interface Assumptions {
@@ -122,6 +124,11 @@ export interface Assumptions {
   openBankLoans: number
   openContracts: number
   targetCashFlow: string
+  // The base month still in progress: bills not recorded yet, and interest still to collect (both '0' once it ends)
+  unpaidBills: string
+  interestToCollect: string
+  // The base month still in progress: money freed this month and lent again before it ends ('0' once it ends)
+  relendThisMonth: string
 }
 
 // What-ifs for the Simulation page. Months are YYYY-MM; money and percentages are text, like the settings. Nothing is saved.
@@ -162,7 +169,8 @@ const SETTINGS = ['PROJ_INTEREST_PCT', 'PROJ_OWNER_SALARY_AMT', 'PROJ_OVERHEAD_A
   'EMERGENCY_MONTHLY_AMT', 'PROJ_UTILIZATION_PCT', 'PROJ_MONTHS']
 export function projectionFields(input: ProjectionInput): ProjectionInput {
   return {
-    months: pick(input.months.slice(0, 1 + HISTORY_MONTHS), ['MonthStart', 'Portfolio', 'InterestIncome', 'Capital', 'Reserves', 'BankDebt', 'InvestorDebt']),
+    months: pick(input.months.slice(0, 1 + HISTORY_MONTHS), ['MonthStart', 'Portfolio', 'InterestIncome', 'Capital', 'Reserves', 'BankDebt', 'InvestorDebt',
+      'OwnerSalary', 'AgentSalary', 'BankInterest', 'BankPrincipal']),
     schedule: pick(input.schedule, ['MonthStart', 'PrincipalDue', 'InterestDue']),
     contractRatePct: input.contractRatePct,
     agentMonths: pick(input.agentMonths, ['AdminUserID', 'MonthStart', 'InterestCollected']),
@@ -171,6 +179,7 @@ export function projectionFields(input: ProjectionInput): ProjectionInput {
     agents: pick(input.agents, ['AdminUserID']),
     agentRates: pick(input.agentRates, ['AdminUserID', 'Deleted', 'EffectiveMonth', 'FixedMonthly', 'CommissionPct']),
     contracts: pick(input.contracts, ['Deleted', 'Status', 'DueAtMaturity', 'Amount', 'MaturityDate']),
+    baseInProgress: input.baseInProgress,
   }
 }
 
@@ -333,6 +342,39 @@ export function project(input: ProjectionInput, whatIf?: WhatIf): { rows: Row[];
   let bankDebt = cents(base.BankDebt)
   let investorDebt = cents(base.InvestorDebt)
   let prevPortfolio = cents(base.Portfolio)
+
+  // The base month still in progress: what it still has to pay comes off the starting capital, and the interest
+  // it still has to collect comes in. Each bill is what is due less what is already recorded, never below 0,
+  // so a payment recorded later is not counted twice. A finished month has its actual figures, so none of this.
+  let unpaidBills = ZERO
+  let interestToCollect = ZERO
+  if (input.baseInProgress) {
+    const ownerLeft = max(ZERO, ownerFor(baseMonth) - cents(base.OwnerSalary))
+    const agentLeft = max(ZERO, agentPayFor(baseMonth, ZERO).fixed - cents(base.AgentSalary))
+    // Each open bank loan's payment this month, worked out the same way as in the months below
+    const dueLoans = loans
+      .filter(loan => baseMonth >= loan.firstMonth && baseMonth <= loan.lastMonth && loan.balance > ZERO)
+      .map(loan => ({ loan, principal: baseMonth >= loan.lastMonth ? loan.balance : min(loan.balance, max(ZERO, loan.amortization - loan.interest)) }))
+    const bankDue = dueLoans.reduce((sum, item) => sum + item.loan.interest + item.principal, ZERO)
+    const principalDue = dueLoans.reduce((sum, item) => sum + item.principal, ZERO)
+    const bankLeft = max(ZERO, bankDue - cents(base.BankInterest) - cents(base.BankPrincipal))
+    const principalLeft = max(ZERO, principalDue - cents(base.BankPrincipal))
+    // The principal still to pay this month comes off the loans' balances too, so it isn't paid again at the end
+    let toTake = principalLeft
+    for (const item of dueLoans) {
+      const part = min(toTake, item.principal)
+      item.loan.balance -= part
+      toTake -= part
+    }
+    unpaidBills = ownerLeft + agentLeft + bankLeft
+    interestToCollect = scheduled.get(baseMonth)?.interest ?? ZERO
+    capital += interestToCollect - unpaidBills
+    bankDebt = max(ZERO, bankDebt - principalLeft)
+    // Money freed this month (principal collected) is lent again before it ends, so it earns from next month
+    lastNew = max(ZERO, times(capital - reserves, utilizationPct) - booked)
+  }
+  const relendThisMonth = lastNew
+
   const rows: Row[] = []
   // Shown in the assumptions: the first projected month's agent pay
   let firstAgentFixed = ZERO
@@ -375,6 +417,11 @@ export function project(input: ProjectionInput, whatIf?: WhatIf): { rows: Row[];
     const fundsOut = min(max(ZERO, reserves), extra?.funds ?? ZERO)
     reserves -= fundsOut
     const usable = capital - reserves
+    // This month's bills come out of the same money, so it can't be lent too
+    const owner = ownerFor(month)
+    const bills = owner + overhead + other + agentPayFor(month, ZERO).fixed
+      + bankInterest + bankPrincipal + investorInterest + investorPrincipal + bankFees
+    const lendable = max(ZERO, usable - bills)
     // A loss (the default loss every month + a bad month's) comes off the loans still out, and off their schedule from this month on
     const risk = risks.get(month)
     const lossPct = min(ALL, (risk?.loss ?? ZERO) + monthlyLossPct)
@@ -398,7 +445,7 @@ export function project(input: ProjectionInput, whatIf?: WhatIf): { rows: Row[];
     // Gross profit from loans already out only, less the share a drop pushes to next month
     const securedGross = bookedInterest - (risk ? times(bookedInterest, risk.drop) : ZERO)
     booked = max(ZERO, booked - (duePrincipal - missedPrincipal) - latePrincipal)
-    const newLending = max(ZERO, times(usable, utilizationPct) - booked)
+    const newLending = max(ZERO, times(lendable, utilizationPct) - booked)
     const portfolio = booked + newLending
     const gross = interestDue - missedInterest + lateInterest
     const lateCollected = latePrincipal + lateInterest
@@ -414,7 +461,6 @@ export function project(input: ProjectionInput, whatIf?: WhatIf): { rows: Row[];
       firstAgentFixed = agentPay.fixed
       firstCommissionPct = gross > ZERO ? agentPay.commission * HUNDRED * PCT_SCALE / gross : ZERO
     }
-    const owner = ownerFor(month)
     const totalCosts = owner + overhead + other + agentSalary + bankInterest + investorInterest + bankFees + riskLoss
     const netProfit = gross + fees - totalCosts
     const netCash = netProfit + riskLoss - bankPrincipal - investorPrincipal
@@ -429,7 +475,7 @@ export function project(input: ProjectionInput, whatIf?: WhatIf): { rows: Row[];
     const releaseTarget = interestPct > ZERO ? ceilDiv(max(ZERO, quota - securedGross) * HUNDRED * PCT_SCALE, interestPct) : ZERO
     const quotaStatus = quota <= securedGross ? 'MET'
       : short === ZERO ? 'NEEDS_RELEASE'
-      : interestPct > ZERO && extraLending <= max(ZERO, usable - portfolio) ? 'STRETCH' : 'SHORT'
+      : interestPct > ZERO && extraLending <= max(ZERO, lendable - portfolio) ? 'STRETCH' : 'SHORT'
 
     rows.push({
       MonthStart: monthStart(month),
@@ -497,6 +543,9 @@ export function project(input: ProjectionInput, whatIf?: WhatIf): { rows: Row[];
       openBankLoans,
       openContracts,
       targetCashFlow: text(targetCash),
+      unpaidBills: text(unpaidBills),
+      interestToCollect: text(interestToCollect),
+      relendThisMonth: text(relendThisMonth),
     },
   }
 }
