@@ -127,6 +127,28 @@ export function periodPd(pdPct: number, months: number) {
   return (1 - (1 - clamp(pdPct, 0, 100) / 100) ** Math.max(Math.trunc(months) || 1, 1)) * 100
 }
 
+// Default chance a month (%) from the credit score (0–100). Each grade's chance sits at the middle of its band
+// (cutoffs from the score settings), a straight line runs between middles, and it stays flat past the best and worst.
+// Returns the chance and the two middles it came from, so the screen can show the working.
+export interface PdPoint { grade: string; at: number; pd: number }
+export function scorePd(score: number, cutoffs: { A: number; B: number; C: number; D: number }, pd: Record<'A' | 'B' | 'C' | 'D' | 'E', number>) {
+  const mids: PdPoint[] = [
+    { grade: 'A', at: (cutoffs.A + 100) / 2, pd: pd.A },
+    { grade: 'B', at: (cutoffs.A + cutoffs.B) / 2, pd: pd.B },
+    { grade: 'C', at: (cutoffs.B + cutoffs.C) / 2, pd: pd.C },
+    { grade: 'D', at: (cutoffs.C + cutoffs.D) / 2, pd: pd.D },
+    { grade: 'E', at: cutoffs.D / 2, pd: pd.E },
+  ]
+  if (score >= mids[0].at) return { pd: mids[0].pd, low: mids[0], high: mids[0] }
+  for (let k = 1; k < mids.length; k++) {
+    const high = mids[k - 1]
+    const low = mids[k]
+    if (score >= low.at) return { pd: low.pd + ((high.pd - low.pd) * (score - low.at)) / (high.at - low.at), low, high }
+  }
+  const last = mids[mids.length - 1]
+  return { pd: last.pd, low: last, high: last }
+}
+
 function seeded(seed: number) {   // mulberry32
   let a = seed >>> 0
   return () => {

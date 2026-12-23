@@ -96,6 +96,12 @@ interface DataTableProps<Row> {
   emptyText: string
   minWidth: string
   defaultSort?: Sort
+  // A page with several tables gives each its own key, so their saved views and column orders stay apart (default: the page path)
+  viewKey?: string
+  // Short tables inside a page: no minimum height, at most 24rem tall, tighter rows
+  compact?: boolean
+  // false = sort only: no search box and no filter row
+  searchable?: boolean
 }
 
 export interface Sort {
@@ -106,6 +112,7 @@ export interface Sort {
 // All rows are already in the browser, so search, filters and sort cover every row. Scrolling only adds more to the page.
 export default function DataTable<Row>({
   rows, columns: defaultColumns, rowKey, rowActions, toolbar, searchLabel, emptyText, minWidth, defaultSort,
+  viewKey, compact = false, searchable = true,
 }: DataTableProps<Row>) {
   const [search, setSearch] = useState('')
   const [filters, setFilters] = useState<Record<string, string>>({})
@@ -116,10 +123,10 @@ export default function DataTable<Row>({
   const scrollRef = useRef<HTMLDivElement>(null)
   const sentinelRef = useRef<HTMLTableRowElement>(null)
   const pathname = usePathname()
-  const storageKey = VIEW_PREFIX + pathname
+  const storageKey = VIEW_PREFIX + (viewKey ?? pathname)
   const [restored, setRestored] = useState(false)
   const pendingScroll = useRef<number | null>(null)
-  const orderKey = ORDER_PREFIX + pathname
+  const orderKey = ORDER_PREFIX + (viewKey ?? pathname)
   const [order, setOrder] = useState<string[] | null>(null)
   const [dragKey, setDragKey] = useState<string | null>(null)
   const [overKey, setOverKey] = useState<string | null>(null)
@@ -236,7 +243,7 @@ export default function DataTable<Row>({
 
   return (
     <>
-      <div className={`mb-5 flex flex-wrap items-center gap-3 ${TOOLBAR}`}>
+      {(searchable || toolbar || actions || order) && <div className={`${compact ? 'mb-3' : 'mb-5'} flex flex-wrap items-center gap-3 ${TOOLBAR}`}>
         {toolbar}
         {actions && <div className={SELECTED_ACTIONS}>{actions}</div>}
         <div className="flex w-full items-center gap-4 sm:ml-auto sm:w-auto">
@@ -250,7 +257,7 @@ export default function DataTable<Row>({
               {t('UI_CLEAR_FILTERS')}
             </button>
           )}
-          <input
+          {searchable && <input
             type="search"
             value={search}
             onChange={event => {
@@ -260,11 +267,11 @@ export default function DataTable<Row>({
             placeholder={searchLabel}
             aria-label={searchLabel}
             className="w-full rounded-xl border border-[var(--border)] bg-surface px-3.5 py-2 text-sm text-ink sm:w-72"
-          />
+          />}
         </div>
-      </div>
+      </div>}
 
-      <div ref={scrollRef} onScroll={event => saveView(event.currentTarget.scrollTop)} className="max-h-[calc(100vh-20rem)] min-h-80 overflow-auto rounded-2xl border border-line bg-surface">
+      <div ref={scrollRef} onScroll={event => saveView(event.currentTarget.scrollTop)} className={`${compact ? 'max-h-96' : 'max-h-[calc(100vh-20rem)] min-h-80'} overflow-auto rounded-2xl border border-line bg-surface`}>
         <table className="w-full text-left" style={{ minWidth }}>
           <thead className="sticky top-0 z-10 bg-surface shadow-[0_1px_0_var(--border)]">
             <tr className="text-sm text-muted">
@@ -295,7 +302,7 @@ export default function DataTable<Row>({
                     }}
                     aria-sort={sorted === 'asc' ? 'ascending' : sorted === 'desc' ? 'descending' : 'none'}
                     className={[
-                      'cursor-grab px-5 pb-2 pt-4 font-medium',
+                      compact ? 'cursor-grab px-3 pb-2 pt-3 font-medium' : 'cursor-grab px-5 pb-2 pt-4 font-medium',
                       column.align === 'right' ? 'text-right' : '',
                       dragKey === column.key ? 'opacity-40' : '',
                       overKey === column.key && dragKey !== column.key ? 'shadow-[inset_3px_0_0_var(--color-accent)]' : '',
@@ -311,10 +318,10 @@ export default function DataTable<Row>({
                 )
               })}
             </tr>
-            <tr>
+            {searchable && <tr>
               {rowActions && <th />}
               {columns.map(column => (
-                <th key={column.key} className="px-5 pb-3 font-normal">
+                <th key={column.key} className={compact ? 'px-3 pb-2 font-normal' : 'px-5 pb-3 font-normal'}>
                   {column.filter === 'select' ? (
                     <select
                       value={filters[column.key] ?? ''}
@@ -336,9 +343,9 @@ export default function DataTable<Row>({
                   )}
                 </th>
               ))}
-            </tr>
+            </tr>}
           </thead>
-          <tbody className="divide-y divide-line text-base">
+          <tbody className={`divide-y divide-line ${compact ? 'text-sm' : 'text-base'}`}>
             {shown.map(row => (
               <tr
                 key={rowKey(row)}
@@ -363,7 +370,7 @@ export default function DataTable<Row>({
                   <td
                     key={column.key}
                     className={[
-                      'px-5 py-5',
+                      compact ? 'px-3 py-2' : 'px-5 py-5',
                       column.align === 'right' ? 'text-right tabular-nums' : '',
                       index === 0 ? 'font-medium text-ink' : 'text-body',
                     ].join(' ')}

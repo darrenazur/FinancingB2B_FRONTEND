@@ -1,7 +1,7 @@
 import 'server-only'
 import { Audit, AuditRow, readAudit } from '../audit'
 import { BizResource, BizSource } from '../business/resources'
-import { formatDate, formatMoney, sumMoney, toAmount } from '../format'
+import { formatDate, formatMoney, manilaToday, sumMoney, toAmount } from '../format'
 import { t } from '../captions/t'
 import { getList } from './client'
 
@@ -281,6 +281,8 @@ export async function getProjectionInput() {
     agents,
     agentRates,
     contracts,
+    // Monthly report rows come newest first; the newest is this month while it lasts
+    baseInProgress: (months[0]?.MonthStart ?? '').slice(0, 7) === manilaToday().slice(0, 7),
   }
 }
 
